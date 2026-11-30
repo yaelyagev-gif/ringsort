@@ -8,6 +8,7 @@ import * as stuckLib from "./game-stuck.mjs";
 import { starsFor, parOf } from "./stars.mjs";
 import { createSync } from "./sync.mjs";
 import * as helpShare from "./help-share.mjs";
+import * as helper from "./help-landing.mjs";
 import { createCloudUi } from "./cloud-ui.mjs";
 import { play, settled, wait, settleAll, setSound, unlockAudio, sound, setHaptics, haptic, canVibrate, starBurst, confetti } from "./game-fx.mjs";
 
@@ -48,6 +49,8 @@ const defaultSettings = () => ({ sound: true, haptics: true, reduced: false, pat
 const emptySave = () => ({ v: 3, settings: defaultSettings(), completed: [], rewards: {}, active: null, contentVersion: null });
 let storageOk = true;
 let save = loadSave();
+let realSave = null;   // Ask a friend (AF-9): the player's own save while a friend's board is open; `save` is then a throw-away copy
+const helping = () => realSave !== null;
 // Retro grant + wallet migration run FIRST, on the save exactly as stored: it reads the stars in save.rewards
 // before boot() prunes or alters anything for a re-tuned catalog (see economy.mjs).
 eco.migrateWallet(save, eco.parseMarker(readKey(eco.MARKER_KEY)));
@@ -88,7 +91,8 @@ function loadSave() {
   } catch { /* ignore */ }
   return base;
 }
-function persist() {
+function persist() { return writeSave(realSave ?? save); }   // while a friend's board is open `save` is a throw-away copy: it is never written
+function writeSave(save) {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(save));
     localStorage.setItem(eco.MARKER_KEY, JSON.stringify(eco.paidMarker(save)));   // survives wallet repair
@@ -115,7 +119,7 @@ const sync = createSync({
   random: uuid,
   platform: apiBase ? "android" : "web"
 }, {
-  getSave: () => save,
+  getSave: () => realSave ?? save,
   persist,
   canSend: () => !celebrating && !busy && (!$("lobby").hidden || $("win-dialog").open),
   canApply: levelSelectOpen,
@@ -219,7 +223,7 @@ function commitMove(from, to) {
   stuckLib.recordMove(a, from, to);   // history + the [from, to] behind each entry (Ask a friend)
   a.board = next;
   const won = solved(next);
-  if (won) {
+  if (won && !helping()) {   // a friend's board pays nothing and records nothing
     if (a.par == null) a.par = solvePar(a.initial) ?? a.history.length;
     const moves = a.history.length;
     const stars = starsFor(moves, a.par);
@@ -391,6 +395,7 @@ function render() {
   // panels follow the state
   if (!busy && !celebrating) {
     if (win) openWin();
+    else if (helping()) { if (a.history.length) $("help-banner").hidden = true; }   // a friend's board: no stuck sheet, no detector, no gift
     else if (dead) { if (!stuckKey) stuckKey = boardKey(); openStuck(); }
     else if (!introPlaying) { scheduleDetect(); if (pendingGift) setTimeout(maybeGift, 900); }
   }
@@ -858,6 +863,7 @@ function refreshCoins() {
   for (const chip of [$("coins-chip"), $("lobby-coins").parentElement]) chip.setAttribute("aria-label", `${coinsShown()} coins`);
 }
 function openWin(preview = null) {
+  if (helping()) return helpWon();
   const a = active();
   const d = $("win-dialog");
   const res = preview ?? a.result ?? { stars: 3, moves: a.history.length, par: a.par, firstClear: true };
@@ -1172,6 +1178,7 @@ async function createHelp(t) {
   const id = res.ok && eco.HELP_ID.test(res.json?.id ?? "") ? res.json.id : null;
   if (!id) { setHelp({ text: helpShare.createMessage(res), retry: !!res.offline || !res.json?.error || res.status >= 500 }); return; }
   helpCreated = { key: t.key, id };
+  trackHelp("help_ask", t.level);
   if (helpStore) helpShare.rememberSent(helpStore, id, t.level, t.rewindBoard);
   showHelpLink(id, t.level);
 }
@@ -1292,7 +1299,7 @@ function openCoins() { openDialog($("coins-dialog")); }   // placeholder: the sh
 // only before the first move, so it cannot stack on the stuck, win or confirm sheets.
 function maybeGift() {
   const a = active();
-  if (!pendingGift || !a || busy || introPlaying || celebrating) return;
+  if (helping() || !pendingGift || !a || busy || introPlaying || celebrating) return;
   if (a.history.length || solved(a.board)) { pendingGift = null; return; }
   if (isStuck() || stuckOpening || document.querySelector("dialog[open]") || !$("lobby").hidden || $("splash")) return;
   const gift = pendingGift;
@@ -1353,6 +1360,13 @@ function buyPegFromBar() {
 // Toolbar: the Undo label shows what the next Undo costs; nothing is clickable on a stuck board.
 function renderToolbar(win, dead) {
   const a = active();
+  if (helping()) {   // free Undo and Restart; Hint and +Peg are hidden and never spend
+    $("undo-cap").textContent = "Undo";
+    $("undo").setAttribute("aria-label", "Undo");
+    $("undo").disabled = win || !a.history.length;
+    $("hint").disabled = $("add-peg").disabled = true;
+    return;
+  }
   const plan = eco.undoPlan(a.id, a, dead);
   let label = "Undo", aria = "Undo";
   if (plan.kind === "free3") { label = "Undo " + plan.left; aria = `Undo, ${plan.left} free left`; }
@@ -1691,7 +1705,137 @@ function toast(text) {
   toastTimer = setTimeout(() => { t.hidden = true; }, 4200);
 }
 
+// ----------------------------------------------- helper landing (AF-9) ----
+// /h/<id> opens a friend's stuck board in "Help a friend" mode (docs/team/24 5.5). While it is open `save` is a throw-away
+// copy (see persist and getSave): no Rewind, +Peg or Hint spending, no lives, no stars or coins, never the helper's own
+// level, stuck or pity counters. Undo and Restart are free. No sign-in: a guest session is made only when the board is won.
+let helpGame = null;   // { id, level, wrong, ghostOff, done, preview }
+const helpGhost = () => {   // the friend's wrong move, shown only on the board the friend started from
+  const a = active();
+  return helpGame?.wrong && !helpGame.ghostOff && a && !a.history.length ? { key: boardKey(), kind: "bad", from: helpGame.wrong[0], to: helpGame.wrong[1] } : null;
+};
+const homeUrl = () => new URL("./", document.baseURI).href;
+const noStore = { getItem: () => null, setItem() {} };
+// Consent-gated (telemetry-plan, default OFF): with consent off nothing is queued or sent. Fields: lvl and cv only.
+function trackHelp(name, lvl) {
+  const own = realSave ?? save;
+  if (own.settings?.telemetry !== true) return;
+  track(name, { lvl, cv: own.contentVersion ?? null });
+}
+function helperDialog({ title, text, retry = false, play = false }) {
+  $("helper-title").textContent = title;
+  $("helper-text").textContent = text;
+  $("helper-retry").hidden = !retry;
+  $("helper-play").hidden = !play;
+  if (openDialog($("helper-dialog"))) (play ? $("helper-play") : retry ? $("helper-retry") : $("helper-dialog")).focus?.({ preventScroll: true });
+}
+function leaveHelp() { location.assign(homeUrl()); }
+
+// Load the request, then show the board or one friendly card (expired, unknown, solved, disabled, offline).
+async function openHelpBoard(id, preview = null) {
+  const root = document.documentElement;
+  root.classList.add("helper-card");
+  helperDialog({ title: "A friend's board", text: "Opening the board…" });
+  if (preview) return previewHelper(preview);
+  if (!id) return helperDialog({ title: "Thanks for stopping by", text: "That link doesn't open a board. Thanks for trying to help!", play: true });
+  if (helpStore && helper.queued(helpStore, id)) {   // already won on this device and still waiting for the network
+    flushHelpQueue();
+    return helperDialog({ title: "Nice!", text: "We'll tell your friend when you're back online.", play: true });
+  }
+  const r = helper.readCard(await sync.helper(`/api/help?op=get&id=${id}`, { session: false }), id);
+  if (r.state === "ready") { await closeDialog($("helper-dialog"), true); enterHelp(r.card); }
+  else if (r.state === "gone") helperDialog({ title: "Thanks for stopping by", text: "This one is already solved or has expired. Thanks for trying to help!", play: true });
+  else helperDialog({ title: "You're offline", text: "Connect to the internet and try again.", retry: true, play: true });
+}
+function enterHelp(card, preview = false) {
+  const fake = { ...emptySave(), settings: save.settings };
+  eco.migrateWallet(fake, []);
+  fake.active = {
+    id: card.level, name: "A friend's board", version: 1, attemptId: uuid(),
+    initial: cloneBoard(card.board), board: cloneBoard(card.board), history: [], moves: [], par: null, startedAt: Date.now()
+  };
+  realSave = save; save = fake;
+  helpGame = { id: card.id, level: card.level, wrong: card.wrong, ghostOff: false, done: false, preview };
+  const root = document.documentElement;
+  root.classList.remove("helper-card");
+  root.classList.add("helping");
+  selection = null; feedback = ""; versionNote = null; stuckKey = null; lastChecked = ""; layout = null; pegSvgs = [];
+  marks = helpGhost();
+  render();
+  $("help-banner-text").textContent = card.wrong ? "A friend is stuck here. Can you finish it? The glowing pegs show the move that went wrong." : "A friend is stuck here. Can you finish it?";
+  $("help-banner").style.top = (layout?.hudH ?? 70) + 2 + "px";
+  $("help-banner").hidden = false;
+  trackHelp("help_open", card.level);
+}
+function helpRestart() {
+  const a = active();
+  a.board = cloneBoard(a.initial); a.history = []; a.moves = []; a.attemptId = uuid();
+  selection = null; feedback = "";
+  marks = helpGhost();
+  render();
+}
+function dismissHelpBanner() {
+  $("help-banner").hidden = true;
+  if (helpGame) helpGame.ghostOff = true;
+  if (marks) { marks = null; render(); }
+}
+async function helpWon() {
+  const g = helpGame;
+  if (!g || g.done) return;   // the result is shown once
+  g.done = true;
+  $("help-banner").hidden = true;
+  helperDialog({ title: "Nice!", text: "Telling your friend…" });
+  if (g.preview) return showHelperResult(previewResult());
+  const a = active();
+  const entry = { id: g.id, board: a.initial.map((p) => [...p]), moves: a.moves.map((m) => [m[0], m[1]]), at: Date.now() };
+  trackHelp("help_solve", g.level);
+  if (helpStore) helper.enqueue(helpStore, entry);   // kept until the server gives a final answer
+  const c = await helper.sendEntry({ call: (p, o) => sync.helper(p, o), storage: helpStore ?? noStore, entry });
+  if (c.kind === "ok") { sync.pullHelp({ helper: true }).then(() => refreshCoins()).catch(() => {}); if (c.coins) trackHelp("help_claim", g.level); }
+  showHelperResult(c);
+}
+function showHelperResult(c) {
+  const v = helper.resultView(c);
+  helperDialog({ title: v.title, text: v.text, play: true });
+  if (v.waiting) window.addEventListener("online", flushHelpQueue, { once: true });
+}
+// Wins that waited for the network: sent at the next idle moment while online (normal start and the online event).
+let helpFlushing = false;
+async function flushHelpQueue() {
+  if (helpFlushing || !helpStore || !isOnline() || !helper.loadQueue(helpStore).length) return;
+  helpFlushing = true;
+  try {
+    const done = await helper.flushQueue({ call: (p, o) => sync.helper(p, o), storage: helpStore });
+    if (done.some((c) => c.kind === "ok")) sync.pullHelp({ helper: true }).catch(() => {});
+  } catch { /* retried later */ } finally { helpFlushing = false; }
+}
+// Review hook: ?preview=helper[&level=N][&state=board|won|gone|offline|waiting][&result=coins|capped|plain] (nothing is sent or saved)
+function previewResult() {
+  const r = params.get("result");
+  if (params.get("state") === "waiting") return { kind: "retry" };
+  if (r === "capped") return { kind: "ok", coins: 0, capped: true };
+  if (r === "plain") return { kind: "ok", coins: 0, capped: false };
+  return { kind: "ok", coins: eco.REWARDS.HELPER_COINS, capped: false };
+}
+function previewHelper() {
+  const state = params.get("state") || "board";
+  if (state === "gone") return helperDialog({ title: "Thanks for stopping by", text: "This one is already solved or has expired. Thanks for trying to help!", play: true });
+  if (state === "offline") return helperDialog({ title: "You're offline", text: "Connect to the internet and try again.", retry: true, play: true });
+  const lv = level(Number(params.get("level"))) ?? level(20) ?? catalog.at(-1);
+  let wrong = null;
+  for (let f = 0; f < lv.board.length && !wrong; f++) for (let t = 0; t < lv.board.length && !wrong; t++) if (f !== t && move(lv.board, f, t)) wrong = [f, t];
+  closeDialog($("helper-dialog"), true);
+  enterHelp({ id: "AbCdEfGh", level: lv.id, board: lv.board, wrong }, true);
+  if (state === "won" || state === "waiting") { const a = active(); a.board = cloneBoard(lv.board); render(); helpWon(); }
+}
+
 function wire() {
+  $("helper-play").addEventListener("click", leaveHelp);
+  $("helper-retry").addEventListener("click", () => { const id = helper.helpIdFrom(location.pathname); openHelpBoard(id); });
+  $("helper-dialog").addEventListener("cancel", (e) => e.preventDefault());
+  $("help-banner-close").addEventListener("click", dismissHelpBanner);
+  $("help-banner-close").append(icon("close", "icon icon-sm"));
+  window.addEventListener("online", () => { if (!helpGame && $("helper-dialog").open && !$("helper-retry").hidden) $("helper-retry").click(); });
   $("map-close").append(icon("close"));
   $("settings-close").append(icon("close"));
   for (const el of document.querySelectorAll("#home, .home-face, .stuck-home")) el.prepend(icon("home"));
@@ -1707,6 +1851,10 @@ function wire() {
   $("restart").addEventListener("click", async () => {
     settle();
     const a = active();
+    if (helping()) {
+      if (a.history.length && !solved(a.board) && !(await confirmSheet("Start over?", "The donuts go back to where they started. It's free.", "Start over"))) return;
+      return helpRestart();
+    }
     if (a.history.length && !solved(a.board)) {
       const ok = await confirmSheet("Restart this level?", "The donuts go back to where they started.", "Restart");
       if (!ok) return;
@@ -1721,6 +1869,10 @@ function wire() {
   $("home").addEventListener("click", async () => {
     settle();
     const a = active();
+    if (helping()) {
+      if (a.history.length && !helpGame?.done && !(await confirmSheet("Leave this board?", "Your own game is not changed.", "Leave"))) return;
+      return leaveHelp();
+    }
     if (a?.history.length && !solved(a.board)) {
       const ok = await confirmSheet("Leave this level?", "Your progress is saved. Play picks up where you left off.", "Leave");
       if (!ok) return;
@@ -1792,6 +1944,14 @@ function confettiClear() { $("fx-top").replaceChildren(); }
 function undo() {
   settle();
   const a = active();
+  if (helping()) {   // free and unlimited, nothing is priced or counted
+    if (!a.history.length || solved(a.board)) return;
+    a.board = stuckLib.popMove(a);
+    selection = null; marks = helpGhost();
+    say(lines.undo, 1600);
+    render();
+    return;
+  }
   if (!a.history.length || solved(a.board) || isStuck()) return;   // on a stuck board only Rewind goes back
   const plan = eco.undoPlan(a.id, a, false);
   if (plan.kind !== "pay") return applyUndo("one");
@@ -1834,6 +1994,7 @@ async function fetchLevels() {
   return { list, contentVersion: data.contentVersion ?? null };
 }
 function checkVersion() {
+  if (helping()) { versionNote = null; updateNote(); return; }   // a friend's board is stored as it was shared
   const a = active();
   const lv = a && level(a.id);
   versionNote = lv && (a.version ?? 1) !== lv.version && !solved(a.board) ? { from: a.version, to: lv.version } : null;
@@ -1857,9 +2018,21 @@ async function boot() {
     document.documentElement.style.setProperty("--sat", (t || 0) + "px");
     document.documentElement.style.setProperty("--sab", (b || 0) + "px");
   }
-  const { list, contentVersion } = await fetchLevels();
+  // Ask a friend (AF-9): /h/<id> opens a friend's board; the level list is not needed for it, so offline still shows a friendly card
+  const onLanding = /^\/h\/[^/]*\/?$/.test(location.pathname);
+  const wantsHelper = onLanding || params.get("preview") === "helper";
+  let fetched;
+  try { fetched = await fetchLevels(); } catch (error) { if (!wantsHelper) throw error; fetched = { list: [], contentVersion: null }; }
+  const { list, contentVersion } = fetched;
   await loadMapRoads();
   catalog = list;
+  if (wantsHelper) {
+    document.documentElement.classList.add("ready");
+    hideSplash();
+    openHelpBoard(onLanding ? helper.helpIdFrom(location.pathname) : null, onLanding ? null : "preview");
+    flushHelpQueue();
+    return;   // no start(), no lobby, no sync.start(): the player's own game is not touched
+  }
   save.contentVersion = contentVersion;
   save.completed = [...new Set(save.completed)].filter((id) => catalog.some((l) => l.id === id));
   const a = save.active;
@@ -1894,6 +2067,7 @@ async function boot() {
   persist();
   // cloud save starts after first paint and the first screen are done; level 1 and the tutorial never wait for it
   setTimeout(() => { try { sync.start(); } catch { /* ignore */ } }, 1500);
+  setTimeout(flushHelpQueue, 6000);   // a win that waited for the network (AF-9)
   if (!forceStill && !pick && !preview && !screen && params.get("flow") !== "off") launchFlow();
   // review hooks: ?preview=chest&n=1 | gift&day=3 | welcome show the screen with sample numbers, nothing is paid
   if (preview === "chest") showChest({ chapter: Number(params.get("n")) || 1, coins: eco.chestCoins(Number(params.get("n")) || 1), hints: 1 });

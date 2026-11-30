@@ -591,17 +591,36 @@ export function createSync(deps, hooks = {}) {
         return res;
       } catch { return { ok: false, status: 0, json: null, offline: true }; }
     },
+    // Helper side (docs/team/24 5.5, no sign-in). { session: false } is a plain call (get, no guest is made); otherwise the
+    // release flag is read and a guest session is made first (solve). Never throws, never queued here (help-landing.mjs queues).
+    async helper(path, opts = {}) {
+      const { session = true, ...o } = opts;
+      try {
+        if (!session) return await call(path, o);
+        if (cloud === null) await probe();
+        if (!cloud) return { ok: false, status: 503, json: { error: "help_disabled" } };
+        init();
+        if (disabled || !S || !guest) return { ok: false, status: 0, json: null, noSession: true };
+        await ensureSession();
+        let res = await call(path, o);
+        if (res.status === 401) { await ensureSession(true); res = await call(path, o); }
+        return res;
+      } catch { return { ok: false, status: 0, json: null, offline: true }; }
+    },
     // Pulls the ledger and applies ONLY help_* rows (voucher, reward, use) to the save; the cursor and the rest stay for the normal pull.
     // Safe while a level is open: applyPull never touches save.active. Returns the number of help rows applied, or -1 when offline.
-    async pullHelp() {
+    async pullHelp({ helper = false } = {}) {   // helper: also after a solve when the Ask a friend button itself is off
       const save = mine();
-      if (!this.helpEnabled() || !save || busy) return -1;
+      if (!(this.helpEnabled() || (helper && cloud === true && !disabled && S)) || !save || busy) return -1;
       try {
         await ensureSession();
         const merged = await pullPages(S.cursorUser === currentUser() ? S.cursor : 0, { progress: [], ledger: [], settings: null, wallet: null, rev: 0, userId: null });
         const rows = merged.ledger.filter((r) => isObj(r) && typeof r.kind === "string" && r.kind.startsWith("help_"));
         const view = { ...save };
         applyPull(view, { ledger: rows }, { hasLevel: hooks.hasLevel, now: now() });
+        // the helper's coins: a NEW pulled help_reward row adds its own amount once (the key marks it); the next full pull sets the exact total
+        const had = isObj(save.wallet?.ledger) ? save.wallet.ledger : {};
+        for (const r of rows) if (r.kind === "help_reward" && isInt(r.dCoins) && r.dCoins > 0 && !(r.key in had) && isObj(view.wallet)) view.wallet.coins = Math.min(eco.COIN_CAP, view.wallet.coins + r.dCoins);
         Object.assign(save, view);
         for (const r of rows) if (typeof r.key === "string") S.known[r.key] = 1;
         if (rows.length && hooks.persist) hooks.persist();

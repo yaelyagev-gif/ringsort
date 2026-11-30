@@ -25,12 +25,14 @@
     <li>your progress: levels cleared, stars and best move counts;</li>
     <li>your coin, hint and peg history (the wallet ledger);</li>
     <li>your settings (sound, haptics, reduced motion, bold toppings, high contrast);</li>
-    <li>a coarse device label and platform (web or Android), and timestamps.</li>
+    <li>a coarse device label and platform (web or Android), and timestamps;</li>
+    <li>"Ask a friend" requests and results: the level number, the board position you share, the move that went wrong, whether a friend solved it and the moves they used. No name, email or free text, and no personal data. The link holds only a random id.</li>
   </ul>
   <p>We do not collect your name, email address or photo. Your IP address is never stored: for abuse limits the server keeps only a keyed one-way hash of it, and deletes it after 2 days. If you choose to make a recovery code, only a one-way hash of the code is stored.</p>
 
   <h2>Why</h2>
-  <p>To remember your progress and coins, and to stop coins being paid twice. No advertising, no tracking, and we do not sell or share this data. The game's anonymous usage statistics use a separate random id that is not joined to your cloud save.</p>
+  <p>To remember your progress and coins, and to stop coins being paid twice. No advertising, no tracking, and we do not sell or share this data. The game sends no usage statistics or analytics today. Opening a friend's link needs no sign-in: the page only shows the board, and a guest id is made only when you finish it.</p>
+  <p>The server keeps anonymous daily counts of friend requests (made, opened, solved, rewarded); they carry no ids.</p>
 
   <h2>Who handles it</h2>
   <p>Our hosting and database providers process the data for us: Vercel (hosting) and Neon (database).</p>
@@ -40,6 +42,7 @@
     <li>Cloud saves with no progress: 30 days.</li>
     <li>Cloud saves with progress and no sync: 365 days.</li>
     <li>Rate-limit hashes: 2 days.</li>
+    <li>"Ask a friend" requests: a request that nobody solved is deleted 15 days after you make it (14 days to solve, then 1 day). A solved request that gave no free Rewind is deleted on the same day. A solved request whose free Rewind you used is deleted 7 days after you used it. If you never use the free Rewind, it is deleted 365 days after your friend solved it. The network address hashes on a request are cleared 2 days after you make it.</li>
   </ul>
 
   <h2>Your choices</h2>

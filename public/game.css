@@ -504,7 +504,17 @@ html:not(.ready) .scene, html:not(.ready) .board { opacity: 0; }
 .stuck-sheet .stuck-friend { margin: 0 0 6px; font-size: 14px; }
 .stuck-sheet .stuck-friend .text-btn { min-height: 44px; margin: 0; min-width: 64px; }
 .stuck-actions .wide-btn:disabled { opacity: .7; }
-.help-sheet .card { text-align: center; padding-top: 30px; margin-top: 100px; max-height: 80%; overflow-y: auto; }
+.help-sheet .card { position: relative; text-align: center; padding-top: 30px; margin-top: 100px; max-height: 80%; overflow: visible; }
+.help-body { max-height: 60vh; overflow-y: auto; }
 .help-link { width: 100%; min-height: 44px; margin: 0 0 12px; padding: 0 12px; box-sizing: border-box; border: 2px solid #E2B98A; border-radius: 14px; background: #FFF7EA; color: var(--ink); font: 700 14px/1.2 inherit; text-align: center; }
 .help-watch { margin: 0 0 12px; padding: 0 0 0 28px; max-height: 30vh; overflow-y: auto; text-align: left; font-size: 14.5px; font-weight: 700; color: var(--ink-soft); }
 .help-sheet .pay-actions .wide-btn { min-height: 48px; }
+
+/* Ask a friend, helper side (AF-9): the friend's board uses the normal play screen without Hint, +Peg or coins */
+html.helping .coins-pill, html.helping #hint, html.helping #add-peg { display: none; }
+html.helper-card .hud, html.helper-card .bar, html.helper-card #board { visibility: hidden; }
+.help-banner .note-action { min-width: 44px; }
+
+/* helper banner: 44 px close target; no motion beyond the shared dialog fade (which game.mjs already skips to a short fade when reduced) */
+.help-banner .note-close { min-width: 44px; min-height: 44px; }
+.reduced .help-banner, .reduced .help-sheet .card { transition: none; animation: none; }

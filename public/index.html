@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <script>document.documentElement.dataset.build="ac67135-r27"</script>
+  <script>document.documentElement.dataset.build="ac67135-r28"</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#F6D9D2">
@@ -45,6 +45,10 @@
       <p>This level was updated. Restart to play the new version.</p>
       <button id="note-restart" type="button" class="note-action">Restart on new version</button>
       <button id="note-close" type="button" class="note-close" aria-label="Dismiss"></button>
+    </div>
+    <div id="help-banner" class="note help-banner" role="status" hidden>
+      <p id="help-banner-text">A friend is stuck here. Can you finish it?</p>
+      <button id="help-banner-close" type="button" class="note-close" aria-label="Dismiss"></button>
     </div>
     <footer class="bar">
       <button id="undo" class="bar-btn" type="button" disabled><img class="round-face" src="art/bakery/btn-undo.webp" alt="" width="56" height="56"><span class="cap-text" id="undo-cap">Undo</span></button>
@@ -150,6 +154,7 @@
   <dialog id="help-dialog" class="sheet confirm-sheet help-sheet" aria-labelledby="help-title">
     <div class="card">
       <img class="chef-pop" src="art/bakery/chef-oops.webp" alt="" width="62" height="150" decoding="async">
+      <div class="help-body">
       <h2 id="help-title">Ask a friend</h2>
       <p id="help-text" role="status">Making your link…</p>
       <input id="help-link" class="help-link" type="text" readonly aria-label="Link to share" hidden>
@@ -159,6 +164,21 @@
         <button id="help-copy" class="wide-btn mint" type="button" hidden><span>Copy link</span></button>
         <button id="help-retry" class="wide-btn honey" type="button" hidden><span>Try again</span></button>
         <button id="help-close" class="wide-btn quiet" type="button"><span>Back</span></button>
+      </div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="helper-dialog" class="sheet confirm-sheet help-sheet" aria-labelledby="helper-title">
+    <div class="card">
+      <img class="chef-pop" src="art/bakery/chef-oops.webp" alt="" width="62" height="150" decoding="async">
+      <div class="help-body">
+      <h2 id="helper-title">A friend's board</h2>
+      <p id="helper-text" role="status">Opening the board…</p>
+      <div class="pay-actions">
+        <button id="helper-retry" class="wide-btn honey" type="button" hidden><span>Try again</span></button>
+        <button id="helper-play" class="wide-btn mint" type="button" hidden><span>Play Ring Sort</span></button>
+      </div>
       </div>
     </div>
   </dialog>
