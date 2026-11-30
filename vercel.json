@@ -3,9 +3,15 @@
   "buildCommand": "node db/migrate.mjs",
   "functions": {
     "api/**/*.js": {
-      "includeFiles": "{public/rules.mjs,public/stars.mjs,public/economy.mjs,content/levels.json}"
+      "includeFiles": "{public/rules.mjs,public/stars.mjs,public/economy.mjs,public/index.html,content/levels.json}"
     }
   },
+  "rewrites": [
+    {
+      "source": "/h/:id",
+      "destination": "/api/h?id=:id"
+    }
+  ],
   "crons": [
     {
       "path": "/api/cron",

@@ -6,6 +6,10 @@ export const MAX_PROOF_CHARS = 2000;
 export const MAX_ARRAY = 100;
 export const PLATFORMS = ["web", "android", "ios"];
 
+export const HELP_USE_KEY = /^helpuse:[1-9A-HJ-NP-Za-km-z]{8}$/;
+// Written by the server only (help_solve); a client sending them is a protocol error.
+const SERVER_ONLY_KINDS = ["help_reward", "help_voucher"];
+
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const onlyKeys = (o, keys) => Object.keys(o).every((k) => keys.includes(k));
 const isInt = (v) => Number.isInteger(v);
@@ -40,6 +44,7 @@ export function validateSync(b) {
   }
   for (const e of ledger) {
     if (!isObj(e) || !onlyKeys(e, EVENT_KEYS) || typeof e.kind !== "string" || typeof e.key !== "string" || e.key.length > 120) return { error: "ledger" };
+    if (SERVER_ONLY_KINDS.includes(e.kind)) return { error: "ledger" };
     if (e.levelId != null && !isInt(e.levelId)) return { error: "ledger" };
     if (e.stars != null && !isInt(e.stars)) return { error: "ledger" };
     if (e.item != null && (typeof e.item !== "string" || e.item.length > 40)) return { error: "ledger" };
@@ -81,7 +86,7 @@ export function screen(v, shared) {
     }
     progress.push({ levelId: p.levelId, stars: p.stars, bestMoves: p.bestMoves ?? null, ...(p.clearedAt ? { clearedAt: p.clearedAt } : {}) });
   }
-  const levelKinds = ["attempt", "retro"], plainKinds = ["start", "chest", "gift", "pity", "buy", "use", "spend"];
+  const levelKinds = ["attempt", "retro"], plainKinds = ["start", "chest", "gift", "pity", "buy", "use", "spend", "help_use"];
   for (const e of v.ledger) {
     const { kind, key } = e;
     if (![...levelKinds, ...plainKinds].includes(kind)) { rejected.push({ key, reason: "invalid" }); continue; }   // includes 'purchase' (6.6)
@@ -92,6 +97,9 @@ export function screen(v, shared) {
         const got = replayProof(e.proof, lv, { rules, stars });
         if (got === null || got < e.stars) { rejected.push({ key, reason: "bad_proof" }); continue; }
       }
+    }
+    if (kind === "help_use" && (!HELP_USE_KEY.test(key) || !byId.has(e.levelId) || e.item || e.stars != null || e.proof)) {
+      rejected.push({ key, reason: "invalid" }); continue;      // levelId required, no item, no stars, no amount
     }
     if (["buy", "use", "spend"].includes(kind) && !Object.hasOwn(eco.ITEMS, e.item ?? "")) { rejected.push({ key, reason: "unknown_item" }); continue; }
     ledger.push({ kind, key, ...(e.levelId != null ? { levelId: e.levelId } : {}), ...(e.stars != null ? { stars: e.stars } : {}),

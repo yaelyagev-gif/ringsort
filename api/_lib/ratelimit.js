@@ -13,7 +13,11 @@ export const LIMITS = {
   recover_day: { limit: 20, windowS: 86400 },    // POST /api/recover per IP per day
   recover_dev: { limit: 10, windowS: 3600 },     // failed codes per device, counted only on failure
   recover_put: { limit: 5, windowS: 3600 },      // new recovery codes per user
-  account: { limit: 5, windowS: 3600 }           // DELETE /api/account per user
+  account: { limit: 5, windowS: 3600 },          // DELETE /api/account per user
+  help_create: { limit: 10, windowS: 3600 },     // per user and per IP hash (docs/team/24 5.4)
+  help_get: { limit: 120, windowS: 60 },         // per IP hash
+  help_solve: { limit: 20, windowS: 3600 },      // per user
+  help_solve_ip: { limit: 60, windowS: 3600 }    // per IP hash (a shared network may hold several helpers)
 };
 
 // -> null when allowed, else the seconds to wait.

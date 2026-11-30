@@ -386,6 +386,15 @@ export function priceLevelRows(rows) {
   });
 }
 
+// Ask a friend constants for the help_* SQL functions (p_rules.help). `helpRewardsEnabled` is added by the API from HELP_REWARDS_ENABLED.
+export function helpRules() {
+  return {
+    minLevel: HELP.MIN_LEVEL, perLevelPerDay: HELP.PER_LEVEL_PER_DAY, perDay: HELP.PER_DAY, maxOpen: HELP.MAX_OPEN,
+    expiryDays: HELP.EXPIRY_DAYS, helperPerDay: HELP.HELPER_PER_DAY, helperPerSenderPerDay: HELP.HELPER_PER_SENDER_PER_DAY,
+    minSolutionMoves: HELP.MIN_SOLUTION_MOVES, minMsPerMove: HELP.MIN_MS_PER_MOVE, helperCoins: REWARDS.HELPER_COINS
+  };
+}
+
 // The constants for SQL (`p_rules` of apply_sync / merge_users). SQL holds only the formula shape.
 export function sqlRules() {
   return {
@@ -397,6 +406,7 @@ export function sqlRules() {
     gift: [...GIFT_TABLE],
     pity: { ...PITY },
     caps: { coins: COIN_CAP, tokens: TOKEN_CAP },
-    items: Object.fromEntries(Object.entries(ITEMS).map(([k, v]) => [k, { ...v }]))
+    items: Object.fromEntries(Object.entries(ITEMS).map(([k, v]) => [k, { ...v }])),
+    help: helpRules()
   };
 }
