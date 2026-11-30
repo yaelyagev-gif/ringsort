@@ -15,7 +15,14 @@ export const REWARDS = {
   CHEST_BASE: 150,         // chapter chest = BASE + PER_CHAPTER x chapter, plus CHEST_HINTS Hints
   CHEST_PER_CHAPTER: 40,
   CHEST_HINTS: 1,
-  DAILY: [100, 100, 125, 125, 150, 150, 300]   // streak day 1..7
+  DAILY: [100, 100, 125, 125, 150, 150, 300],  // streak day 1..7
+  HELPER_COINS: 20         // paid once to a helper who solves a friend's "Ask a friend" board (owner decision, 24 Nov 2026)
+};
+// Ask a friend (docs/team/24). Limits are per UTC day. The last four values are proposals to calibrate.
+export const HELP = {
+  MIN_LEVEL: 15, PER_LEVEL_PER_DAY: 1, PER_DAY: 3, MAX_OPEN: 3, EXPIRY_DAYS: 14,
+  HELPER_PER_DAY: 5, HELPER_PER_SENDER_PER_DAY: 1,
+  MIN_SOLUTION_MOVES: 4, MIN_MS_PER_MOVE: 400
 };
 // Prices and packs are constants only in Task A (no shop or booster UI yet).
 export const PRICES = { HINT: 500, UNDO: 300, UNDO_FREE_PER_ATTEMPT: 3, UNDO_PACK_3: 750, REWIND: 700, PEG: 900 };

@@ -25,8 +25,9 @@ export function hasMove(board) {
   return board.some((_, from) => board.some((_, to) => move(board, from, to)));
 }
 
-export function validateBoard(board, { allowSolved = false } = {}) {
-  if (!Array.isArray(board) || board.length < 3 || board.length > 8) {
+// maxPegs defaults to 8; a shared Rewind-point board may hold the +Peg (9 pegs, docs/team/24 5.7).
+export function validateBoard(board, { allowSolved = false, maxPegs = 8 } = {}) {
+  if (!Array.isArray(board) || board.length < 3 || board.length > maxPegs) {
     return "A board needs 3 to 8 pegs.";
   }
   const counts = new Map();
