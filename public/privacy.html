@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Privacy · Ring Sort</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+  <style>
+    body { margin: 0; padding: 20px 16px calc(32px + env(safe-area-inset-bottom)); background: #FFF3DE; color: #5A3A2E; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { max-width: 640px; margin: 0 auto; }
+    h1 { font-size: 26px; margin: 0 0 4px; } h2 { font-size: 18px; margin: 24px 0 6px; }
+    p, li { overflow-wrap: anywhere; } ul { padding-left: 20px; }
+    a { color: #8A4E3A; } .note { color: #7A5A4A; font-size: 14px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Privacy</h1>
+  <p class="note">Ring Sort. Plain language, no account needed.</p>
+
+  <h2>What we collect</h2>
+  <p>When cloud save is on, the game keeps a copy of your progress on our server. It stores:</p>
+  <ul>
+    <li>a random guest id and a random device id (not your name, and not linked to any account);</li>
+    <li>your progress: levels cleared, stars and best move counts;</li>
+    <li>your coin, hint and peg history (the wallet ledger);</li>
+    <li>your settings (sound, haptics, reduced motion, bold toppings, high contrast);</li>
+    <li>a coarse device label and platform (web or Android), and timestamps.</li>
+  </ul>
+  <p>We do not collect your name, email address or photo. Your IP address is never stored: for abuse limits the server keeps only a keyed one-way hash of it, and deletes it after 2 days. If you choose to make a recovery code, only a one-way hash of the code is stored.</p>
+
+  <h2>Why</h2>
+  <p>To remember your progress and coins, and to stop coins being paid twice. No advertising, no tracking, and we do not sell or share this data. The game's anonymous usage statistics use a separate random id that is not joined to your cloud save.</p>
+
+  <h2>Who handles it</h2>
+  <p>Our hosting and database providers process the data for us: Vercel (hosting) and Neon (database).</p>
+
+  <h2>How long we keep it</h2>
+  <ul>
+    <li>Cloud saves with no progress: 30 days.</li>
+    <li>Cloud saves with progress and no sync: 365 days.</li>
+    <li>Rate-limit hashes: 2 days.</li>
+  </ul>
+
+  <h2>Your choices</h2>
+  <p>Open Settings, then Cloud save, then "Delete my cloud data" to remove everything we hold for you, including data merged into your save from other devices. Steps and a contact option are on the <a href="delete-account.html">delete my data</a> page. You can also write to us.</p>
+  <p>Without a recovery code, clearing browser data, uninstalling the app or losing your phone means you cannot get your cloud copy back. A recovery code is a secret: anyone who has it can load your progress.</p>
+
+  <h2>Contact</h2>
+  <p>CONTACT_EMAIL_PLACEHOLDER</p>
+  <p class="note"><a href="./">Back to the game</a></p>
+</main>
+</body>
+</html>

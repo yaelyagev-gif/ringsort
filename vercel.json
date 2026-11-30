@@ -1,7 +1,36 @@
 {
+  "outputDirectory": "public",
+  "buildCommand": "node db/migrate.mjs",
+  "functions": {
+    "api/**/*.js": {
+      "includeFiles": "{public/rules.mjs,public/stars.mjs,public/economy.mjs,content/levels.json}"
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/cron",
+      "schedule": "17 3 * * *"
+    }
+  ],
   "cleanUrls": true,
   "headers": [
-    { "source": "/(.*)\\.(webp|png)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=604800" }] },
-    { "source": "/(.*)\\.(mjs|css|json|html)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] }
+    {
+      "source": "/(.*)\\.(webp|png)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800"
+        }
+      ]
+    },
+    {
+      "source": "/(.*)\\.(mjs|css|json|html)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    }
   ]
 }
