@@ -45,7 +45,8 @@ export const chestCoins = (chapter) => REWARDS.CHEST_BASE + REWARDS.CHEST_PER_CH
 export const chapterOf = (levelId) => Math.ceil(levelId / LEVELS_PER_CHAPTER);
 function clampStars(s) { return Number.isInteger(s) ? Math.min(3, Math.max(0, s)) : 0; }
 
-export const newWallet = () => ({ coins: 0, hints: 0, pegs: 0, ledger: {}, daily: { last: null, streak: 0 }, stuckCount: {}, pityUsed: {} });
+export const newWallet = () => ({ coins: 0, hints: 0, pegs: 0, ledger: {}, daily: { last: null, streak: 0 }, stuckCount: {}, pityUsed: {}, vouchers: {} });
+export const HELP_ID = /^[1-9A-HJ-NP-Za-km-z]{8}$/;   // Ask a friend request id: 8 base-58 characters
 
 // A damaged wallet never throws and never touches level progress: bad numbers become 0.
 export function sanitizeWallet(raw) {
@@ -60,6 +61,7 @@ export function sanitizeWallet(raw) {
   }
   if (isObj(raw.stuckCount)) w.stuckCount = { ...raw.stuckCount };
   if (isObj(raw.pityUsed)) w.pityUsed = { ...raw.pityUsed };
+  if (isObj(raw.vouchers)) for (const [id, lv] of Object.entries(raw.vouchers)) if (HELP_ID.test(id) && Number.isInteger(lv) && lv >= 1) w.vouchers[id] = lv;
   if (isObj(raw.welcome)) w.welcome = raw.welcome;
   return w;
 }
@@ -306,10 +308,20 @@ export function takePeg(save, a) {
 }
 export const pegCost = (save) => (save.wallet.pegs > 0 ? { token: true, price: 0 } : { token: false, price: PRICES.PEG });
 
-// ---- Rewind: flat price whatever the depth; free on L1-14 and once per level by pity ----
+// Friend's Rewind voucher (Ask a friend): wallet.vouchers[<request id>] = level id, filled only by sync's applyPull.
+// It counts while no local `helpuse:<id>` key exists and the level is not cleared yet.
+export function voucherFor(save, levelId) {
+  const w = save.wallet;
+  if (!isObj(w.vouchers) || (save.completed ?? []).includes(levelId)) return null;
+  for (const [id, lv] of Object.entries(w.vouchers)) if (lv === levelId && !(`helpuse:${id}` in w.ledger)) return id;
+  return null;
+}
+// ---- Rewind: flat price whatever the depth; free on L1-14, once per level by pity, then a friend's voucher ----
 export function rewindCost(save, levelId) {
   if (levelId <= RULES.FREE_REWIND_UNTIL) return { price: 0, why: "early" };
   if ((save.wallet.stuckCount[levelId] ?? 0) >= RULES.PITY_REWIND_AT && !save.wallet.pityUsed[levelId]) return { price: 0, why: "pity" };
+  const voucher = voucherFor(save, levelId);
+  if (voucher) return { price: 0, why: "voucher", voucher };
   return { price: PRICES.REWIND, why: null };
 }
 export function takeRewind(save, levelId, a) {
@@ -320,6 +332,7 @@ export function takeRewind(save, levelId, a) {
   if (cost.price === 0) {
     save.wallet.ledger[key] = 0;
     if (cost.why === "pity") save.wallet.pityUsed[levelId] = true;
+    if (cost.why === "voucher") save.wallet.ledger[`helpuse:${cost.voucher}`] = 0;   // spent locally and at once; sync queues one help_use event
   } else {
     const res = spendCoins(save, key, cost.price);
     if (res !== "ok") return { ok: false, reason: res };

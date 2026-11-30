@@ -16,7 +16,7 @@ export const PERIODIC_MS = 60000;
 export const BACKOFF_MS = [5000, 15000, 60000, 300000];
 const SETTING_KEYS = ["sound", "haptics", "reduced", "patterns", "contrast"];
 const DEFAULT_SETTINGS = { sound: true, haptics: true, reduced: false, patterns: false, contrast: false };
-const KINDS = ["start", "attempt", "retro", "chest", "gift", "pity", "spend", "buy", "use"];
+const KINDS = ["start", "attempt", "retro", "chest", "gift", "pity", "spend", "buy", "use", "help_reward", "help_voucher", "help_use"];
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
 const UUID_KEY = /^[0-9a-f-]{36}$/;
 
@@ -64,6 +64,11 @@ export function mapLedger(lk, v, save) {
     if (!info || !isInt(info.levelId) || !(info.stars >= 1 && info.stars <= 3)) return null;
     return { ev: { kind: "attempt", key: lk, ...info }, d: [val, 0, 0] };
   }
+  // Ask a friend: the spend of a voucher is a 0-coin help_use event. Its level comes from the voucher (wallet.vouchers).
+  if ((m = /^helpuse:([1-9A-HJ-NP-Za-km-z]{8})$/.exec(lk))) {
+    const levelId = save.wallet?.vouchers?.[m[1]];
+    return isInt(levelId) && levelId >= 1 ? { ev: { kind: "help_use", key: lk, levelId }, d: [0, 0, 0] } : null;
+  }
   if (lk === "gift:hint:L12") return { local: true, d: [0, Math.max(1, val), 0] };
   if (lk === "gift:peg:L15") return { local: true, d: [0, 0, Math.max(1, val)] };
   // boosters: coins > 0 is a spend on the spot; 0 on hint / peg is a wallet token used; other zeros were free
@@ -81,6 +86,8 @@ function localKeyOf(row) {
   if (kind === "retro" || kind === "chest" || kind === "attempt") return [key, row.dCoins];
   if (kind === "gift") { const m = /^gift:(\d{4}-\d{2}-\d{2})$/.exec(key); return m ? [`daily:${m[1]}`, row.dCoins] : null; }
   if (kind === "pity") { const m = /^pity:(\d{1,4}):peg$/.exec(key); return m ? [`pity:peg:L${m[1]}`, row.dPegs] : null; }
+  if (kind === "help_reward") return [key, row.dCoins];   // helper's coins (the wallet total arrives in reply.wallet)
+  if (kind === "help_voucher" || kind === "help_use") return [key, 0];
   return null;   // spend / buy / use: local keys cannot be rebuilt and nothing local depends on them
 }
 
@@ -129,6 +136,7 @@ export function applyPull(save, reply, opts = {}) {
   const base = isObj(save.wallet) ? save.wallet : eco.newWallet();
   const wallet = { ...base, ledger: { ...(isObj(base.ledger) ? base.ledger : {}) } };
   const have = new Set(completed);
+  const vouchers = { ...(isObj(base.vouchers) ? base.vouchers : {}) };
 
   for (const p of Array.isArray(reply.progress) ? reply.progress : []) {
     if (!isObj(p) || !isInt(p.levelId) || !hasLevel(p.levelId) || !isInt(p.stars) || p.stars < 1 || p.stars > 3) continue;
@@ -154,8 +162,13 @@ export function applyPull(save, reply, opts = {}) {
     if (![r.dCoins, r.dHints, r.dPegs].every((n) => isInt(n))) continue;
     const mapped = localKeyOf(r);
     if (mapped && wallet.ledger[mapped[0]] !== mapped[1]) wallet.ledger[mapped[0]] = mapped[1];   // new key, or a re-priced row replaces the local one
+    if (r.kind === "help_voucher" && eco.HELP_ID.test(r.key.slice(8)) && isInt(r.levelId) && r.levelId >= 1 && hasLevel(r.levelId)) {
+      vouchers[r.key.slice(8)] = r.levelId;   // Ask a friend: the sender's Friend's Rewind (4.6: no popup, no screen)
+    }
     out.rows++;
   }
+  for (const id of Object.keys(vouchers)) if (`helpuse:${id}` in wallet.ledger) delete vouchers[id];   // already used (here or on another device)
+  wallet.vouchers = vouchers;
 
   const w = reply.wallet;
   if (isObj(w) && [w.coins, w.hints, w.pegs].every((n) => isInt(n) && n >= 0)) {
@@ -192,6 +205,7 @@ export function createSync(deps, hooks = {}) {
   const canApply = hooks.canApply ?? (() => true);
   let guest = null, S = null, disabled = false, started = false;
   let cloud = null;                 // null = config not read yet, true / false after
+  let helpOn = false;               // /api/config said help:true (Ask a friend)
   let busy = false, flushing = false, waiting = false;
   let failures = 0, retryAt = 0, offline = false;
   let pending = null;               // a reply that arrived but waits for an idle moment: { reply, sent, pulled }
@@ -322,11 +336,14 @@ export function createSync(deps, hooks = {}) {
       const e = S.outbox.ledger.find((x) => x.key === r.key);
       if (e && e.kind === "use" && r.reason === "insufficient") localOnly[e.src ?? e.key] = e.d;
     }
+    const helpRejected = rejected.filter((r) => /^helpuse:/.test(r.key));   // voucher_used, no_voucher, help_level_mismatch
     let summary = null;
     if (save) {
       const view = { ...save };
       summary = applyPull(view, reply, { outbox: next, localOnly, hasLevel: hooks.hasLevel, now: now(), settingsUpdatedAt: S.settingsUpdatedAt });
       Object.assign(save, view);
+      // a rejected help_use never takes the Rewind back (it cost 0 coins): only the local voucher goes, silently
+      for (const r of helpRejected) if (isObj(save.wallet?.vouchers)) delete save.wallet.vouchers[r.key.slice(8)];
       if (hooks.persist && hooks.persist() === false) return false;   // not saved: the cursor stays, the pull repeats
     }
     S.outbox = next; S.localOnly = localOnly;
@@ -343,7 +360,7 @@ export function createSync(deps, hooks = {}) {
     if (reply.token) { guest.token = reply.token; guest.tokenExp = Number(reply.tokenExp) || guest.tokenExp; saveGuest(); }
     saveState();
     for (const r of rejected) if (r.reason === "bad_proof" || r.reason === "no_progress") hooks.telemetry?.("sync_rejected", { reason: r.reason });
-    if (rejected.length) hooks.toast?.("Balance updated");   // at most one per sync
+    if (rejected.length > helpRejected.length) hooks.toast?.("Balance updated");   // at most one per sync
     if (summary && (summary.levels || summary.rows || summary.wallet)) { try { hooks.onApplied?.(summary); } catch { /* never break the game */ } }
     return true;
   }
@@ -361,6 +378,7 @@ export function createSync(deps, hooks = {}) {
     const res = await call("/api/config");
     if (!res.ok || !isObj(res.json)) throw fail(res);
     cloud = res.json.cloudSave === true;
+    helpOn = cloud && res.json.help === true;
   }
   async function step(depth = 0) {
     if (cloud === null) await probe();
@@ -561,6 +579,36 @@ export function createSync(deps, hooks = {}) {
     },
     status,
     balance: (w) => balance(w, S?.outbox, S?.localOnly),
+    // ---- Ask a friend (docs/team/24): the button needs cloud save, /api/config help:true and a working session ----
+    helpEnabled: () => helpOn && !disabled && cloud === true && !!S,
+    // One call with the guest token (create / mine). { ok, status, json } or { ok:false, status:0, offline:true }; never throws, never queued.
+    async api(path, opts = {}) {
+      if (!this.helpEnabled()) return { ok: false, status: 0, json: null, offline: true };
+      try {
+        await ensureSession();
+        let res = await call(path, opts);
+        if (res.status === 401) { await ensureSession(true); res = await call(path, opts); }
+        return res;
+      } catch { return { ok: false, status: 0, json: null, offline: true }; }
+    },
+    // Pulls the ledger and applies ONLY help_* rows (voucher, reward, use) to the save; the cursor and the rest stay for the normal pull.
+    // Safe while a level is open: applyPull never touches save.active. Returns the number of help rows applied, or -1 when offline.
+    async pullHelp() {
+      const save = mine();
+      if (!this.helpEnabled() || !save || busy) return -1;
+      try {
+        await ensureSession();
+        const merged = await pullPages(S.cursorUser === currentUser() ? S.cursor : 0, { progress: [], ledger: [], settings: null, wallet: null, rev: 0, userId: null });
+        const rows = merged.ledger.filter((r) => isObj(r) && typeof r.kind === "string" && r.kind.startsWith("help_"));
+        const view = { ...save };
+        applyPull(view, { ledger: rows }, { hasLevel: hooks.hasLevel, now: now() });
+        Object.assign(save, view);
+        for (const r of rows) if (typeof r.key === "string") S.known[r.key] = 1;
+        if (rows.length && hooks.persist) hooks.persist();
+        saveState();
+        return rows.length;
+      } catch { return -1; }
+    },
     // test and diagnostics views
     debug: () => ({ guest, state: S, disabled, cloud, pending: !!pending })
   };

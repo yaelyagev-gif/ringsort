@@ -7,6 +7,7 @@ import * as eco from "./economy.mjs";
 import * as stuckLib from "./game-stuck.mjs";
 import { starsFor, parOf } from "./stars.mjs";
 import { createSync } from "./sync.mjs";
+import * as helpShare from "./help-share.mjs";
 import { createCloudUi } from "./cloud-ui.mjs";
 import { play, settled, wait, settleAll, setSound, unlockAudio, sound, setHaptics, haptic, canVibrate, starBurst, confetti } from "./game-fx.mjs";
 
@@ -183,7 +184,7 @@ function start(lv, { intro = true } = {}) {
   settle();
   save.active = {
     id: lv.id, name: lv.name, difficulty: lv.difficulty, version: lv.version,
-    attemptId: uuid(), initial: cloneBoard(lv.board), board: cloneBoard(lv.board), history: [],
+    attemptId: uuid(), initial: cloneBoard(lv.board), board: cloneBoard(lv.board), history: [], moves: [],
     par: parOf(lv), startedAt: Date.now(),
     ...(typeof lv.teaches === "string" ? { teaches: lv.teaches } : {})
   };
@@ -215,7 +216,7 @@ function commitMove(from, to) {
   const next = move(a.board, from, to);
   if (!next) return null;
   const count = a.board[from].length - next[from].length;
-  a.history.push(a.board);
+  stuckLib.recordMove(a, from, to);   // history + the [from, to] behind each entry (Ask a friend)
   a.board = next;
   const won = solved(next);
   if (won) {
@@ -1045,6 +1046,7 @@ async function openStuck(preview = false) {
   if (active() !== a || boardKey() !== key || !isStuck()) return;
   fillStuck(a, info, rescue || (preview && params.get("rewind") === "1"));
   if (openDialog($("stuck-dialog"))) $("stuck-restart").focus({ preventScroll: true });
+  if (!preview) startFriendPoll(a);
 }
 function fillStuck(a, info, rescue) {
   const rc = eco.rewindCost(save, a.id);
@@ -1066,8 +1068,10 @@ function fillStuck(a, info, rescue) {
   $("stuck-balance").textContent = fmt(coins) + " coins";
   $("stuck-text").textContent = info.pegGranted ? "A free +Peg token is waiting for you."
     : rc.why === "pity" ? "A free rewind is waiting."
+    : rc.why === "voucher" ? "Your friend's free Rewind is waiting."
     : rc.why === "early" ? "Going back is free on early levels."
     : "No way to finish from here.";
+  fillHelpButton(a);
 }
 
 let rewinding = false;
@@ -1079,7 +1083,7 @@ async function doRewind() {
   const was = label.textContent;
   label.textContent = "Looking back…";
   try {
-    const r = await runner({ op: "rewind", history: a.history, board: a.board }, stuckLib.DEEP_BUDGET_MS);
+    const r = await runner({ op: "rewind", history: a.history, board: a.board, moves: stuckLib.alignMoves(a).moves }, stuckLib.DEEP_BUDGET_MS);
     if (active() !== a || !isStuck()) return;
     if (r.timeout) { track("solve_limit_hit", { level: a.id, op: "rewind" }); $("stuck-text").textContent = "That took too long. Nothing was charged: try again or restart."; return; }
     if (!r.target) { $("stuck-rewind").hidden = true; $("stuck-text").textContent = "No safe spot found. Restart is free."; return; }
@@ -1087,7 +1091,7 @@ async function doRewind() {
     if (!paid.ok) { fillStuck(a, { count: 0 }, !$("stuck-peg").hidden); return; }
     const { board, index, wrong } = r.target;
     a.board = board;
-    a.history = a.history.slice(0, index);
+    stuckLib.cutHistory(a, index);
     selection = null; stuckKey = null; lastChecked = "";
     marks = wrong ? { key: boardKey(), kind: "bad", from: wrong[0], to: wrong[1] } : null;
     persist();
@@ -1103,13 +1107,140 @@ async function doRewind() {
   }
 }
 
+
+// ------------------------------------------------ Ask a friend (docs/team/24, AF-6 to AF-8) ----
+// The button needs cloud save, /api/config help:true and a connection. Create is never queued: offline it reads "Needs a connection".
+const helpOrigin = helpShare.publicOrigin(apiBase, location.origin);   // the public web origin, never appassets.ringsort.local
+const helpStore = (() => { try { return localStorage; } catch { return null; } })();
+const isOnline = () => navigator.onLine !== false;
+let helpTarget = null;            // { key, level, rewindBoard, wrong, pegAdded }: where a friend should start
+let helpCreated = null;           // { key, id }: one link per stuck board (the server allows one request per level a day)
+let helpRun = 0, helpPicking = false, friendTimer = null;
+const FRIEND_POLL_MS = 20000, FRIEND_POLL_MAX_MS = 600000;
+
+function fillHelpButton(a) {
+  const b = $("stuck-help");
+  const forced = params.get("preview") === "stuck" && params.get("help") === "1";   // review sample, no server needed
+  const on = forced || (sync.helpEnabled() && a.id >= eco.HELP.MIN_LEVEL);
+  b.hidden = !on;
+  if (!on) return;
+  const off = !isOnline() && !forced;
+  b.disabled = off;
+  b.querySelector("span").textContent = off ? "Needs a connection" : "Ask a friend";
+}
+function setHelp({ text, link = null, share = false, copy = false, retry = false, steps = null }) {
+  $("help-text").textContent = text;
+  const input = $("help-link");
+  input.hidden = !link;
+  if (link) input.value = link;
+  $("help-share").hidden = !share;
+  $("help-copy").hidden = !copy;
+  $("help-retry").hidden = !retry;
+  const list = $("help-watch");
+  list.hidden = !steps;
+  list.replaceChildren(...(steps ?? []).map((m) => { const li = document.createElement("li"); li.textContent = `Peg ${m[0] + 1} to peg ${m[1] + 1}`; return li; }));
+}
+async function openHelp() {
+  const a = active();
+  if (!a || !isStuck() || helpPicking || !isOnline()) return;
+  helpPicking = true;
+  const label = $("stuck-help").querySelector("span");
+  const was = label.textContent;
+  label.textContent = "Looking back…";
+  try {
+    let t = helpTarget && helpTarget.key === boardKey() ? helpTarget : null;
+    if (!t) {
+      const preview = params.get("preview") === "stuck";
+      const r = preview ? { target: { board: a.initial, wrong: [0, 1] } }
+        : await runner({ op: "rewind", history: a.history, board: a.board, moves: stuckLib.alignMoves(a).moves }, stuckLib.DEEP_BUDGET_MS);
+      if (active() !== a || !isStuck()) return;
+      if (r.timeout || !r.target) { $("stuck-text").textContent = r.timeout ? "That took too long. Try again or restart." : "No safe spot found to share. Restart is free."; return; }
+      t = helpTarget = { key: boardKey(), ...stuckLib.shareTarget(a, r.target) };
+    }
+    setHelp({ text: "Making your link…" });
+    if (openDialog($("help-dialog"))) $("help-close").focus({ preventScroll: true });
+    createHelp(t);
+  } finally { helpPicking = false; label.textContent = was; }
+}
+async function createHelp(t) {
+  const run = ++helpRun;
+  if (helpCreated && helpCreated.key === t.key) return showHelpLink(helpCreated.id, t.level);
+  if (params.get("preview") === "stuck") return showHelpLink("AbCdEfGh", t.level);
+  setHelp({ text: "Making your link…" });
+  const res = await sync.api("/api/help?op=create", { method: "POST", body: { level: t.level, board: t.rewindBoard, wrong: t.wrong } });
+  if (run !== helpRun || !$("help-dialog").open) return;
+  const id = res.ok && eco.HELP_ID.test(res.json?.id ?? "") ? res.json.id : null;
+  if (!id) { setHelp({ text: helpShare.createMessage(res), retry: !!res.offline || !res.json?.error || res.status >= 500 }); return; }
+  helpCreated = { key: t.key, id };
+  if (helpStore) helpShare.rememberSent(helpStore, id, t.level, t.rewindBoard);
+  showHelpLink(id, t.level);
+}
+function showHelpLink(id, level) {
+  setHelp({ text: "Send this link to a friend who can finish it.", link: helpShare.helpLink(helpOrigin, id), share: true, copy: true });
+  $("help-dialog").dataset.level = level;
+}
+function helpOutcome(r) {
+  if (r === "copied") toast("Link copied");
+  else if (r === "select") { $("help-link").focus(); $("help-link").select(); toast("Press and hold the link to copy it"); }
+}
+async function helpShareTap() {   // navigator.share must run straight from the tap: the link is already made
+  const input = $("help-link");
+  const id = input.value.split("/h/")[1];
+  if (!id) return;
+  helpOutcome(await helpShare.shareHelp({ id, level: Number($("help-dialog").dataset.level), origin: helpOrigin, env: { native: window.RingSortNative, nav: navigator } }));
+}
+async function helpCopyTap() { helpOutcome(await helpShare.copyHelp($("help-link").value, navigator)); }
+
+// "Your friend solved it": the sender's requests are polled every 20 s while the stuck sheet is open, for at most 10 minutes.
+function startFriendPoll(a) {
+  stopFriendPoll();
+  $("stuck-friend").hidden = true;
+  if (!sync.helpEnabled() || !helpStore) return;
+  const mineHere = Object.values(helpShare.loadSent(helpStore)).some((r) => r.level === a.id);
+  if (!mineHere && !eco.voucherFor(save, a.id)) return;
+  const until = Date.now() + FRIEND_POLL_MAX_MS;
+  const tick = async () => {
+    friendTimer = null;
+    if (active() !== a || !$("stuck-dialog").open || !isStuck()) return;
+    if (isOnline()) await pollFriend(a);
+    if (active() === a && $("stuck-dialog").open && Date.now() < until) friendTimer = setTimeout(tick, FRIEND_POLL_MS);
+  };
+  tick();
+}
+function stopFriendPoll() { clearTimeout(friendTimer); friendTimer = null; }
+async function pollFriend(a) {
+  const res = await sync.api("/api/help?op=mine");
+  if (!res.ok || active() !== a || !$("stuck-dialog").open) return;
+  const f = helpShare.friendSolved(res.json?.requests, a.id);
+  if (!f) return;
+  if (f.voucher) {   // the voucher reaches the wallet through the ledger pull (help_voucher row), never by local arithmetic
+    await sync.pullHelp();
+    if (active() !== a || !$("stuck-dialog").open) return;
+  }
+  const rc = eco.rewindCost(save, a.id);
+  $("stuck-friend-text").textContent = rc.why === "voucher" ? "Your friend solved it! A free Rewind is waiting." : "Your friend solved it!";
+  $("stuck-watch").hidden = !(f.solution && helpShare.loadSent(helpStore)[f.id]);
+  $("stuck-watch").dataset.id = f.id;
+  $("stuck-watch").dataset.solution = JSON.stringify(f.solution ?? []);
+  $("stuck-friend").hidden = false;
+  fillStuck(a, { count: 0 }, !$("stuck-peg").hidden);
+}
+function watchFriend() {   // the friend's moves as a short list, from the board you shared
+  const w = $("stuck-watch");
+  let moves = [];
+  try { moves = JSON.parse(w.dataset.solution); } catch { /* ignore */ }
+  const sent = helpShare.loadSent(helpStore)[w.dataset.id];
+  const steps = sent && helpShare.replaySolution(sent.board, moves) ? moves : null;
+  setHelp({ text: steps ? `Your friend finished it in ${steps.length} moves:` : "That solution can't be shown.", steps });
+  if (openDialog($("help-dialog"))) $("help-close").focus({ preventScroll: true });
+}
+
 function doPeg(source) {
   const a = active();
   if (!a || solved(a.board)) return;
   const res = eco.takePeg(save, a);
   if (!res.ok) { toast(res.reason === "dup" ? "This level already has its extra peg." : "Not enough coins for a peg."); return; }
-  a.board = [...a.board.map((p) => [...p]), []];
-  a.history = a.history.map((b) => [...b.map((p) => [...p]), []]);   // keep every saved position the same width, so Rewind still works
+  stuckLib.markPeg(a);   // every saved position gets the empty peg too, so Rewind still works; a.pegAt marks when
   selection = null; stuckKey = null; lastChecked = ""; marks = null;
   persist();
   refreshCoins();
@@ -1607,6 +1738,14 @@ function wire() {
   $("stuck-peg").addEventListener("click", () => armed("stuck-peg", () => doPeg("stuck")));
   $("stuck-restart").addEventListener("click", () => { track("stuck_action", { type: "restart" }); closeDialog($("stuck-dialog"), true); start(level(active().id) ?? { ...active(), board: active().initial }); });
   $("stuck-coins").addEventListener("click", openCoins);
+  $("stuck-help").addEventListener("click", openHelp);
+  $("stuck-watch").addEventListener("click", watchFriend);
+  $("help-share").addEventListener("click", helpShareTap);
+  $("help-copy").addEventListener("click", helpCopyTap);
+  $("help-retry").addEventListener("click", () => { if (helpTarget) createHelp(helpTarget); });
+  $("help-close").addEventListener("click", () => { helpRun++; closeDialog($("help-dialog")); });
+  window.addEventListener("online", () => { const a = active(); if (a && $("stuck-dialog").open) fillHelpButton(a); });
+  window.addEventListener("offline", () => { const a = active(); if (a && $("stuck-dialog").open) fillHelpButton(a); });
   $("coins-back").addEventListener("click", () => closeDialog($("coins-dialog")));
   $("pay-dialog").addEventListener("cancel", () => { payClose(); });
   $("confirm-ok").addEventListener("click", () => answerConfirm(true));
@@ -1673,7 +1812,7 @@ function applyUndo(choice) {
   if (!a.history.length || solved(a.board) || isStuck()) return;
   const res = eco.takeUndo(save, a.id, a, false, choice);
   if (!res.ok) { toast("Not enough coins for an Undo."); return; }
-  a.board = a.history.pop();
+  a.board = stuckLib.popMove(a);
   selection = null; marks = null;
   persist();
   refreshCoins();

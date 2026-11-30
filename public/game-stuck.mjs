@@ -30,10 +30,12 @@ export function moveBetween(from, to) {
 }
 // Walk back from the newest position to the first one the solver proves solvable.
 // history = boards before each move (oldest first), board = current. Returns that position and the wrong move that left it.
-export function rewindTarget(history, board, limit = DEEP_LIMIT) {
+// moves (optional) = the recorded [from, to] that left each history entry (AF-6); without it the move is found by diffing.
+export function rewindTarget(history, board, limit = DEEP_LIMIT, moves = null) {
   for (let i = history.length - 1; i >= 0; i--) {
     if (solve(history[i], limit).status === "solved") {
-      return { index: i, board: history[i], wrong: moveBetween(history[i], history[i + 1] ?? board) };
+      const rec = Array.isArray(moves?.[i]) && moves[i].length === 2 ? moves[i] : null;
+      return { index: i, board: history[i], wrong: rec ?? moveBetween(history[i], history[i + 1] ?? board) };
     }
   }
   return null;
@@ -43,6 +45,49 @@ export function hintMove(board, limit = DEEP_LIMIT) {
   const r = solve(board, limit);
   return r.status === "solved" && r.moves.length ? { move: r.moves[0], status: "solved" } : { move: null, status: r.status };
 }
+// ---- AF-6: the move behind every history entry, and the +Peg marker (no DOM; game.mjs calls these) ----
+// a.moves[i] = [from, to] played on a.history[i]; a.pegAt = history length when +Peg was added (absent = none).
+// Saves from before this change have no `moves`: the missing front is padded with null (wrong move found by diffing).
+export function alignMoves(a) {
+  const n = a.history.length;
+  const ok = (m) => Array.isArray(m) && m.length === 2 && m.every(Number.isInteger) ? m : null;
+  const old = (Array.isArray(a.moves) ? a.moves : []).map(ok);
+  const fixed = old.length > n ? old.slice(old.length - n) : old;
+  a.moves = [...Array(n - fixed.length).fill(null), ...fixed];
+  if (a.pegAt !== undefined && !(Number.isInteger(a.pegAt) && a.pegAt >= 0)) delete a.pegAt;
+  if (a.pegAt > n) a.pegAt = n;
+  return a;
+}
+export function recordMove(a, from, to) {
+  alignMoves(a);
+  a.history.push(a.board);
+  a.moves.push([from, to]);
+}
+export function popMove(a) {   // Undo
+  alignMoves(a);
+  a.moves.pop();
+  const board = a.history.pop();
+  if (a.pegAt > a.history.length) a.pegAt = a.history.length;
+  return board;
+}
+export function cutHistory(a, index) {   // Rewind: back to the position `index`
+  alignMoves(a);
+  a.history = a.history.slice(0, index);
+  a.moves = a.moves.slice(0, index);
+  if (a.pegAt > index) a.pegAt = index;
+}
+export function markPeg(a) {   // +Peg: every saved position gets the empty peg, so Rewind keeps working
+  alignMoves(a);
+  a.board = [...a.board.map((p) => [...p]), []];
+  a.history = a.history.map((b) => [...b.map((p) => [...p]), []]);
+  a.pegAt = a.history.length;
+}
+// What the stuck sheet holds for "Ask a friend": the board to rewind to and the wrong move that left it.
+export function shareTarget(a, target) {
+  if (!target || !Array.isArray(target.board)) return null;
+  return { level: a.id, rewindBoard: target.board, wrong: target.wrong ?? null, pegAdded: a.pegAt !== undefined || !!a.eco?.peg };
+}
+
 // Same checks as rules.validateBoard minus the 3-8 peg limit (a live board can hold the +Peg: 9 pegs).
 export function validLive(board) {
   if (!Array.isArray(board) || board.length < 3 || board.length > 9) return false;
@@ -62,7 +107,7 @@ export function runJob(job) {
   switch (job.op) {
     case "check": return checkBoard(job.board, job.limit ?? DETECT_LIMIT);
     case "rescue": return { rescues: pegRescues(job.board, job.limit ?? RESCUE_LIMIT) };
-    case "rewind": return { target: rewindTarget(job.history, job.board, job.limit ?? DEEP_LIMIT) };
+    case "rewind": return { target: rewindTarget(job.history, job.board, job.limit ?? DEEP_LIMIT, job.moves ?? null) };
     case "hint": return hintMove(job.board, job.limit ?? DEEP_LIMIT);
     default: return { error: "unknown job" };
   }

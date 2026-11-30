@@ -499,3 +499,12 @@ html:not(.ready) .scene, html:not(.ready) .board { opacity: 0; }
 .cloud-check { display: flex; align-items: center; gap: 10px; min-height: 48px; font-size: 14.5px; font-weight: 800; color: var(--ink); }
 .cloud-check input { width: 24px; height: 24px; flex: none; }
 .cloud-msg { min-height: 20px; margin: 4px 0 0; font-weight: 800; color: #B0413E; }
+
+/* Ask a friend (AF-7): stuck-sheet button, friend note and the link sheet */
+.stuck-sheet .stuck-friend { margin: 0 0 6px; font-size: 14px; }
+.stuck-sheet .stuck-friend .text-btn { min-height: 44px; margin: 0; min-width: 64px; }
+.stuck-actions .wide-btn:disabled { opacity: .7; }
+.help-sheet .card { text-align: center; padding-top: 30px; margin-top: 100px; max-height: 80%; overflow-y: auto; }
+.help-link { width: 100%; min-height: 44px; margin: 0 0 12px; padding: 0 12px; box-sizing: border-box; border: 2px solid #E2B98A; border-radius: 14px; background: #FFF7EA; color: var(--ink); font: 700 14px/1.2 inherit; text-align: center; }
+.help-watch { margin: 0 0 12px; padding: 0 0 0 28px; max-height: 30vh; overflow-y: auto; text-align: left; font-size: 14.5px; font-weight: 700; color: var(--ink-soft); }
+.help-sheet .pay-actions .wide-btn { min-height: 48px; }
