@@ -423,3 +423,33 @@ export function sqlRules() {
     help: helpRules()
   };
 }
+
+// ---- Shop (Task #143): boosters for coins ----
+// Only Hint and +Peg are stored in the wallet (hints / pegs), so only they can be bought ahead of time.
+// Undo and Rewind are used on the spot inside an attempt (credits live on save.active, not in the wallet),
+// so the Shop does not sell them; they stay available as in-game buys.
+export const SHOP_BOOSTERS = [
+  { id: "hint", token: "hints", price: PRICES.HINT },
+  { id: "peg", token: "pegs", price: PRICES.PEG }
+];
+// Which builds sell coin packs for real money. The Android / iPhone apps will return true (Google Play Billing /
+// Apple IAP); the web build never takes payments.
+export function isAppStoreBuild() { return false; }
+
+export const shopItem = (id) => SHOP_BOOSTERS.find((b) => b.id === id) ?? null;
+// Buys one booster token with coins. purchaseId is made once per confirm dialog, so a double tap or a replayed
+// call has the same ledger key (shop:<item>:<id>) and charges once. Returns { ok, spent } or { ok: false, reason }
+// with reason "unknown" | "bad_id" | "dup" | "poor" | "full" (token cap reached: nothing is charged).
+export function buyBooster(save, id, purchaseId) {
+  const item = shopItem(id);
+  if (!item) return { ok: false, reason: "unknown" };
+  if (typeof purchaseId !== "string" || !/^[\w-]{6,64}$/.test(purchaseId)) return { ok: false, reason: "bad_id" };
+  const w = save.wallet;
+  const key = `shop:${id}:${purchaseId}`;
+  if (key in w.ledger) return { ok: false, reason: "dup" };
+  if (w[item.token] >= TOKEN_CAP) return { ok: false, reason: "full" };
+  const res = spendCoins(save, key, item.price);
+  if (res !== "ok") return { ok: false, reason: res };
+  if (item.token === "hints") addHints(save, 1); else addPegs(save, 1);
+  return { ok: true, spent: item.price };
+}

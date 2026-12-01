@@ -80,6 +80,10 @@ img { -webkit-user-drag: none; }
 .board { position: absolute; inset: 0; z-index: 8; pointer-events: none; margin: 0; }
 .hit { position: absolute; pointer-events: auto; background: transparent; border: 0; padding: 0; margin: 0; border-radius: 18px; }
 .hit:focus-visible { outline-offset: -3px; box-shadow: none; }
+[data-input="pointer"] .hit:focus-visible,
+[data-input="pointer"] .node:focus-visible,
+[data-input="pointer"] button:focus-visible,
+[data-input="pointer"] a:focus-visible { outline: none; box-shadow: none; }
 
 /* lifted / flying donuts and particles */
 .fx, .fx-top { position: absolute; inset: 0; pointer-events: none; }
@@ -400,6 +404,9 @@ h2 { margin: 0; }
 .lobby-actions { position: relative; z-index: 2; display: grid; justify-items: center; gap: 8px; width: 100%; padding: 0 16px calc(var(--sab) + clamp(14px, 4vh, 36px)); }
 .lobby-play { margin-top: 0; width: min(72%, 280px); font-size: 30px; }
 .lobby-levels { min-width: 148px; justify-content: center; }
+.lobby-row { display: flex; justify-content: center; gap: 8px; width: 100%; }
+.lobby-row .lobby-levels { flex: 0 1 148px; min-width: 0; padding-inline: 10px; gap: 6px; }
+.lobby-row .lobby-levels img { width: 30px; height: 30px; }
 .reduced .lobby-chef { animation: none; }
 .reduced .sparkles i { animation: none; opacity: .7; }
 @media (prefers-reduced-motion: reduce) { .lobby-chef, .sparkles i, .pin { animation: none; } .sparkles i { opacity: .7; } }
@@ -518,3 +525,21 @@ html.helper-card .hud, html.helper-card .bar, html.helper-card #board { visibili
 /* helper banner: 44 px close target; no motion beyond the shared dialog fade (which game.mjs already skips to a short fade when reduced) */
 .help-banner .note-close { min-width: 44px; min-height: 44px; }
 .reduced .help-banner, .reduced .help-sheet .card { transition: none; animation: none; }
+
+/* Shop (Task #143): bakery sheet with ribbon, coin balance and rows; 44px+ touch targets */
+.shop-sheet .card { margin-top: 56px; padding: 14px 14px 12px; max-height: calc(100% - 56px); display: flex; flex-direction: column; }
+.shop-ribbon { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -26px 6px 6px; padding: 6px 8px 6px 20px; border-radius: 16px; background: linear-gradient(#FF9FB4, #F2708F); box-shadow: 0 4px 0 #C8486A; color: #fff; }
+.shop-ribbon h2 { font-size: 24px; font-weight: 900; text-shadow: 0 2px 0 #C8486A; }
+.shop-ribbon .close-btn { background: #FFFFFF55; color: #fff; }
+.shop-balance { margin: 4px 0 6px; font-size: 18px; }
+.shop-scroll { overflow-y: auto; overscroll-behavior: contain; padding: 0 2px 4px; }
+.shop-scroll h3 { margin: 10px 4px 6px; font-size: 15px; font-weight: 900; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-soft); }
+.shop-list { display: grid; gap: 8px; }
+.shop-row { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 8px; border-radius: 18px; background: #FFF7EA; border: 2px solid var(--cream-edge); }
+.shop-row > img { flex: none; width: 44px; height: 44px; object-fit: contain; }
+.shop-text { flex: 1; min-width: 0; display: grid; text-align: left; }
+.shop-text b { font-size: 17px; font-weight: 900; color: var(--ink); }
+.shop-text small { font-size: 13px; line-height: 1.3; font-weight: 700; color: var(--ink-soft); }
+.shop-buy { flex: none; width: auto; min-width: 104px; min-height: 48px; justify-content: center; padding: 0 8px; }
+.shop-msg { min-height: 0; margin: 0 0 2px; text-align: center; font-size: 14px; font-weight: 800; color: var(--ink-soft); }
+.shop-msg:empty { display: none; }

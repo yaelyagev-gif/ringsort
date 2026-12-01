@@ -136,8 +136,8 @@ function renderCloudStatus() {
   el.textContent = text ?? "";
   const open = $("cloud-open");
   if (open) open.hidden = !sync.available();
-  const legal = $("legal-links");
-  if (legal) legal.hidden = !sync.available();   // privacy and delete-my-data links appear with cloud save only
+  const del = $("delete-link");
+  if (del) del.hidden = !sync.available();   // Privacy is always shown; delete-my-data appears with cloud save only
 }
 // Settings > Cloud save: recovery code, restore, delete my cloud data. Reachable only from Settings.
 const cloudUi = createCloudUi({
@@ -353,7 +353,10 @@ function render() {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "hit";
-      b.addEventListener("click", () => onPeg(i));
+      b.addEventListener("click", () => {
+        onPeg(i);
+        if (document.documentElement.dataset.input === "pointer") b.blur();   // no lingering focus after a tap
+      });
       return b;
     }));
   }
@@ -1054,7 +1057,9 @@ async function openStuck(preview = false) {
   if (openDialog($("stuck-dialog"))) $("stuck-restart").focus({ preventScroll: true });
   if (!preview) startFriendPoll(a);
 }
+let lastStuck = null;   // args of the last fillStuck, to refresh the sheet after the Shop
 function fillStuck(a, info, rescue) {
+  lastStuck = { info, rescue };
   const rc = eco.rewindCost(save, a.id);
   const rewind = $("stuck-rewind"), peg = $("stuck-peg");
   const pc = eco.pegCost(save);
@@ -1282,7 +1287,7 @@ function openPay({ title, text, options = [], poor = false, restart = false, clo
   };
   box.replaceChildren();
   if (poor) {
-    add("Get coins", "honey", () => { payClose(); openCoins(); });
+    add("Shop", "honey", () => { payClose(); openShop(); });
     if (restart) add("Restart", "mint", () => { payClose(); start(level(active().id) ?? { ...active(), board: active().initial }); });
   } else {
     for (const o of options) {
@@ -1293,7 +1298,81 @@ function openPay({ title, text, options = [], poor = false, restart = false, clo
   add(closeLabel, "quiet", payClose);
   if (openDialog($("pay-dialog"))) box.querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
 }
-function openCoins() { openDialog($("coins-dialog")); }   // placeholder: the shop is Task C
+
+// ---- Shop: boosters for coins (works everywhere); coin packs are shown, only the apps can sell them ----
+const SHOP_NAMES = { hint: ["Hint", "art/bakery/btn-hint.webp", "Shows the next good move."], peg: ["+Peg", "art/bakery/btn-plus.webp", "One extra empty peg for a try."] };
+let shopBuy = null;   // { id, purchaseId }: one id per confirm dialog, so a double tap cannot charge twice
+function shopRow(img, title, small) {
+  const row = document.createElement("div");
+  row.className = "shop-row";
+  const pic = document.createElement("img");
+  pic.src = img; pic.alt = ""; pic.width = pic.height = 44;
+  const txt = document.createElement("span");
+  txt.className = "shop-text";
+  const t = document.createElement("b");
+  t.textContent = title;
+  const sm = document.createElement("small");
+  sm.textContent = small;
+  txt.append(t, sm);
+  row.append(pic, txt);
+  return row;
+}
+function fillShop() {
+  $("shop-balance").textContent = fmt(save.wallet.coins);
+  const list = $("shop-boosters");
+  list.replaceChildren();
+  for (const b of eco.SHOP_BOOSTERS) {
+    const [name, img, blurb] = SHOP_NAMES[b.id];
+    const row = shopRow(img, name, `${blurb} You have ${save.wallet[b.token]}.`);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "wide-btn honey shop-buy";
+    btn.setAttribute("aria-label", `Buy ${name} for ${b.price} coins`);
+    const p = document.createElement("b");
+    p.className = "price";
+    setPrice(p, { price: b.price });
+    btn.append(p);
+    btn.disabled = save.wallet.coins < b.price || save.wallet[b.token] >= eco.TOKEN_CAP;
+    btn.addEventListener("click", () => askShopBuy(b.id));
+    row.append(btn);
+    list.append(row);
+  }
+  const packs = $("shop-packs");
+  packs.replaceChildren();
+  const app = eco.isAppStoreBuild();
+  for (const k of eco.PACKS) {
+    const extra = [k.hints ? `${k.hints} Hints` : "", k.pegs ? `${k.pegs} +Peg` : ""].filter(Boolean).join(" + ");
+    // The app build adds a buy button here (Google Play Billing / Apple IAP); the web never sells packs.
+    packs.append(shopRow("art/bakery/coin.webp", `${fmt(k.coins)} coins`, (extra ? extra + ". " : "") + `$${k.usd.toFixed(2)}` + (app ? "" : ". Available in the Ring Sort app")));
+  }
+}
+function openShop() { fillShop(); $("shop-msg").textContent = ""; openDialog($("shop-dialog")); }
+function askShopBuy(id) {
+  const b = eco.shopItem(id);
+  if (!b || save.wallet.coins < b.price) return;
+  shopBuy = { id, purchaseId: uuid() };
+  $("shop-confirm-title").textContent = `Buy a ${SHOP_NAMES[id][0]}?`;
+  $("shop-confirm-text").textContent = `It costs ${fmt(b.price)} coins. You have ${fmt(save.wallet.coins)}.`;
+  $("shop-confirm-ok").disabled = false;
+  openDialog($("shop-confirm"));
+}
+function doShopBuy() {
+  const s = shopBuy;
+  if (!s) return;
+  shopBuy = null;
+  $("shop-confirm-ok").disabled = true;
+  const r = eco.buyBooster(save, s.id, s.purchaseId);
+  let msg = "";
+  closeDialog($("shop-confirm"));
+  if (r.ok) {
+    persist();
+    refreshCoins();
+    render();
+    track("booster_bought", { type: s.id, price: r.spent });
+    msg = `${SHOP_NAMES[s.id][0]} added.`;
+  } else msg = (r.reason === "poor" ? "Not enough coins." : r.reason === "full" ? "You already have plenty." : "That did not work. Nothing was charged.");
+  if ($("shop-dialog").open) { fillShop(); $("shop-msg").textContent = msg; }
+}
 
 // The token is already granted; the pop-up only tells the player. It never opens over another sheet and
 // only before the first move, so it cannot stack on the stuck, win or confirm sheets.
@@ -1404,6 +1483,9 @@ function answerConfirm(value) {
 // centre line was measured on each painting (x as a fraction of image width, 25 samples, top to bottom);
 // level nodes are spaced along it by arc length and nudged left/right in turn so they never crowd.
 const MAP_ART = ["map-1", "map-2", "map-3"];
+const LEVELS_PER_MAP = 33;   // each painting holds about 33 levels; sections cycle map-1, 2, 3, 1, ...
+const mapMirrored = (k) => Math.floor(k / MAP_ART.length) % 2 === 1;
+const mapSections = (n) => Math.max(1, Math.ceil(n / LEVELS_PER_MAP));
 // The centre line of the cream road in each painting (fractions of image width/height, bottom to top) is
 // traced by tools/art/trace_map_paths.py into art/bakery/map-paths.json. Level nodes sit on it in single
 // file at equal arc-length steps.
@@ -1416,7 +1498,11 @@ async function loadMapRoads() {
 }
 // each painting is shown 2.1x the screen width and stretched 20% taller than its own ratio so 33 nodes fit with room
 const MAP_SCALE = 2.1, MAP_STRETCH = 1.2, MAP_OVERLAP = .09, NODE_R = 20, TAG_HALF = 92;
-const CHAPTERS = ["Sugar Meadow", "Cupcake Grove", "Macaron Lane", "Frosting Hills", "Cocoa Bridge", "Sprinkle Fields", "Gingerbread Row", "Snowy Meringues", "Candy Peaks", "Castle of Cream"];
+const CHAPTERS = ["Sugar Meadow", "Cupcake Grove", "Macaron Lane", "Frosting Hills", "Cocoa Bridge", "Sprinkle Fields", "Gingerbread Row", "Snowy Meringues", "Candy Peaks", "Castle of Cream",
+  "Butter Brook", "Honey Glaze", "Almond Orchard", "Caramel Falls", "Pretzel Pass", "Waffle Walk", "Brioche Bay", "Vanilla Vale", "Muffin Meadow", "Toffee Terrace",
+  "Eclair Alley", "Berry Tart Hill", "Donut Dunes", "Strudel Steps", "Custard Creek", "Croissant Crest", "Mocha Marsh", "Pudding Plains", "Biscuit Bluff", "Fudge Falls",
+  "Pecan Path", "Truffle Town", "Lemon Lagoon", "Scone Summit", "Jam Jar Junction", "Nutmeg Nook", "Crumble Cliffs", "Oven Orchard", "Cinnamon Swirl", "Maple Mill",
+  "Pie Crust Peak", "Marzipan Mews", "Rye Ridge", "Baguette Bend", "Sourdough Slope", "Glazed Gardens", "Flour Fountain", "Whisk Woods", "Dough Dell", "Golden Crumb"];
 const MAP_END_Y = .14;    // the last map's road stops here, at the castle
 
 const straightRoad = () => [[.5, 1], [.5, 0]];
@@ -1431,16 +1517,22 @@ function roadX(poly, y) {   // x of the road at height y (poly runs bottom to to
 }
 // Section geometry: image k sits above image k-1 and overlaps it by `ov`; x offsets keep the road continuous
 // across each seam, then the whole road is centred in the window.
-function mapGeometry(W) {
-  const roads = mapRoads ?? MAP_ART.map(straightRoad);
+function mapGeometry(W, count = 1) {
+  const S = mapSections(count);
+  const base = mapRoads ?? MAP_ART.map(straightRoad);
+  // every second lap of the three paintings is mirrored so the road's sideways drift cancels out
+  const roads = Array.from({ length: S }, (_, k) => {
+    const road = base[k % MAP_ART.length];
+    return mapMirrored(k) ? road.map(([x, y]) => [1 - x, y]) : road;
+  });
   const iw = MAP_SCALE * W, ih = iw * 1.5 * MAP_STRETCH, ov = ih * MAP_OVERLAP;
   const secs = [];
-  for (let k = 0; k < MAP_ART.length; k++) {
+  for (let k = 0; k < S; k++) {
     let left = 0;
     if (k) left = secs[k - 1].left + roadX(roads[k - 1], MAP_OVERLAP) * iw - roadX(roads[k], 1 - MAP_OVERLAP) * iw;
-    secs.push({ left, top: (MAP_ART.length - 1 - k) * (ih - ov) });
+    secs.push({ left, top: (S - 1 - k) * (ih - ov) });
   }
-  const height = MAP_ART.length * ih - (MAP_ART.length - 1) * ov;
+  const height = S * ih - (S - 1) * ov;
   const pts = [];                                   // road from the foot of map 1 up to the castle
   secs.forEach((s, k) => {
     for (const [x, y] of roads[k]) {
@@ -1494,14 +1586,17 @@ function renderMap() {
   $("map-stars").textContent = `${sorted.reduce((s, l) => s + starsOf(l.id), 0)} / ${catalog.length * 3}`;
   const path = $("map-path");
   const W = Math.min($("phone").clientWidth, 430);
-  const g = mapGeometry(W);
+  const g = mapGeometry(W, catalog.length);
   const pts = placeNodes(g.road, catalog.length);
-  const arts = MAP_ART.map((name, k) => {
+  const arts = g.secs.map((_, k) => {
+    const name = MAP_ART[k % MAP_ART.length];
     const im = document.createElement("img");
     im.className = "map-art" + (k > 0 ? " fade-bottom" : "");
     im.src = `art/bakery/${name}.webp`;
     im.alt = "";
     im.decoding = "async";
+    im.loading = "lazy";
+    if (mapMirrored(k)) im.style.transform = "scaleX(-1)";
     Object.assign(im.style, { left: g.secs[k].left + "px", top: g.secs[k].top + "px", width: g.iw + "px", height: g.ih + "px" });
     im.style.setProperty("--fade", g.ov + "px");
     return im;
@@ -1838,6 +1933,7 @@ function wire() {
   window.addEventListener("online", () => { if (!helpGame && $("helper-dialog").open && !$("helper-retry").hidden) $("helper-retry").click(); });
   $("map-close").append(icon("close"));
   $("settings-close").append(icon("close"));
+  $("shop-close").append(icon("close"));
   for (const el of document.querySelectorAll("#home, .home-face, .stuck-home")) el.prepend(icon("home"));
   $("note-close").append(icon("close", "icon icon-sm"));
   $("rotate-icon").append(icon("rotate", "icon rotate-glyph"));
@@ -1889,7 +1985,7 @@ function wire() {
   $("stuck-rewind").addEventListener("click", () => armed("stuck-rewind", doRewind));
   $("stuck-peg").addEventListener("click", () => armed("stuck-peg", () => doPeg("stuck")));
   $("stuck-restart").addEventListener("click", () => { track("stuck_action", { type: "restart" }); closeDialog($("stuck-dialog"), true); start(level(active().id) ?? { ...active(), board: active().initial }); });
-  $("stuck-coins").addEventListener("click", openCoins);
+  $("stuck-coins").addEventListener("click", openShop);
   $("stuck-help").addEventListener("click", openHelp);
   $("stuck-watch").addEventListener("click", watchFriend);
   $("help-share").addEventListener("click", helpShareTap);
@@ -1898,7 +1994,13 @@ function wire() {
   $("help-close").addEventListener("click", () => { helpRun++; closeDialog($("help-dialog")); });
   window.addEventListener("online", () => { const a = active(); if (a && $("stuck-dialog").open) fillHelpButton(a); });
   window.addEventListener("offline", () => { const a = active(); if (a && $("stuck-dialog").open) fillHelpButton(a); });
-  $("coins-back").addEventListener("click", () => closeDialog($("coins-dialog")));
+  $("shop-close").addEventListener("click", () => closeDialog($("shop-dialog")));
+  $("lobby-shop").addEventListener("click", openShop);
+  $("shop-confirm-ok").addEventListener("click", doShopBuy);
+  $("shop-confirm-cancel").addEventListener("click", () => { shopBuy = null; closeDialog($("shop-confirm")); });
+  $("shop-confirm").addEventListener("cancel", () => { shopBuy = null; });
+  // back from the Shop: the stuck sheet shows the new balance and prices
+  $("shop-dialog").addEventListener("close", () => { const a = active(); if (a && lastStuck && $("stuck-dialog").open && isStuck()) fillStuck(a, lastStuck.info, lastStuck.rescue); });
   $("pay-dialog").addEventListener("cancel", () => { payClose(); });
   $("confirm-ok").addEventListener("click", () => answerConfirm(true));
   $("confirm-cancel").addEventListener("click", () => answerConfirm(false));
@@ -1922,6 +2024,12 @@ function wire() {
   });
   window.addEventListener("pagehide", () => { flush(); leaving(); });
   window.addEventListener("pointerdown", unlockAudio, { once: true });
+  // input modality: focus rings only for real keyboard use (see game.css [data-input="pointer"])
+  const setInput = (v) => { if (document.documentElement.dataset.input !== v) document.documentElement.dataset.input = v; };
+  for (const t of ["pointerdown", "touchstart"]) window.addEventListener(t, () => setInput("pointer"), { capture: true, passive: true });
+  window.addEventListener("keydown", (e) => {
+    if (["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", " ", "Spacebar"].includes(e.key)) setInput("keyboard");
+  }, true);
   let resizeRaf = 0;
   const onResize = () => {
     cancelAnimationFrame(resizeRaf);

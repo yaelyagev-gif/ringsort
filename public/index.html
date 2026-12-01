@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <script>document.documentElement.dataset.build="ac67135-r28"</script>
+  <script>document.documentElement.dataset.build="r35"</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#F6D9D2">
@@ -71,7 +71,10 @@
       </div>
       <div class="lobby-actions">
         <button id="lobby-play" class="pill-btn lobby-play" type="button"><span>Play</span></button>
-        <button id="lobby-levels" class="soft-btn lobby-levels" type="button"><img src="art/bakery/btn-play-round.webp" alt="" width="34" height="34"><span>Levels</span></button>
+        <div class="lobby-row">
+          <button id="lobby-levels" class="soft-btn lobby-levels" type="button"><img src="art/bakery/btn-play-round.webp" alt="" width="34" height="34"><span>Levels</span></button>
+          <button id="lobby-shop" class="soft-btn lobby-levels" type="button"><img src="art/bakery/coin.webp" alt="" width="34" height="34"><span>Shop</span></button>
+        </div>
       </div>
     </section>
   </main>
@@ -141,7 +144,7 @@
       <h2 id="stuck-title">Oops, stuck!</h2>
       <p id="stuck-text">No sorting is possible from here.</p>
       <p id="stuck-friend" class="stuck-friend" hidden><span id="stuck-friend-text">Your friend solved it!</span> <button id="stuck-watch" class="text-btn" type="button">Watch</button></p>
-      <p id="stuck-poor" class="pay-balance" hidden><img src="art/bakery/coin.webp" alt="" width="22" height="22"><span id="stuck-balance">0</span><button id="stuck-coins" class="text-btn" type="button">Get coins</button></p>
+      <p id="stuck-poor" class="pay-balance" hidden><img src="art/bakery/coin.webp" alt="" width="22" height="22"><span id="stuck-balance">0</span><button id="stuck-coins" class="text-btn" type="button">Shop</button></p>
       <div class="stuck-actions">
         <button id="stuck-rewind" class="wide-btn honey" type="button"><span>Back to before the mistake</span><b id="stuck-rewind-price" class="price"></b></button>
         <button id="stuck-peg" class="wide-btn honey" type="button" hidden><span>+Peg</span><b id="stuck-peg-price" class="price"></b></button>
@@ -193,12 +196,28 @@
     </div>
   </dialog>
 
-  <dialog id="coins-dialog" class="sheet confirm-sheet" aria-labelledby="coins-title">
+  <dialog id="shop-dialog" class="sheet shop-sheet" aria-labelledby="shop-title">
     <div class="card">
-      <img class="chef-pop" src="art/bakery/chef-oops.webp" alt="" width="62" height="150" decoding="async">
-      <h2 id="coins-title">Get coins</h2>
-      <p>The coin shop opens soon. Until then, coins come from clearing levels, chapter chests and the daily gift.</p>
-      <div class="sheet-actions"><button id="coins-back" class="wide-btn honey" type="button">Back</button></div>
+      <div class="shop-ribbon"><h2 id="shop-title">Shop</h2><button id="shop-close" class="close-btn" type="button" aria-label="Close shop"></button></div>
+      <p class="pay-balance shop-balance" role="status"><img src="art/bakery/coin.webp" alt="" width="22" height="22"><span id="shop-balance">0</span><span>coins</span></p>
+      <p id="shop-msg" class="shop-msg" role="status"></p>
+      <div class="shop-scroll">
+        <h3>Boosters</h3>
+        <div id="shop-boosters" class="shop-list"></div>
+        <h3>Coin packs</h3>
+        <div id="shop-packs" class="shop-list"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="shop-confirm" class="sheet confirm-sheet" aria-labelledby="shop-confirm-title">
+    <div class="card">
+      <h2 id="shop-confirm-title">Buy?</h2>
+      <p id="shop-confirm-text"></p>
+      <div class="sheet-actions">
+        <button id="shop-confirm-cancel" class="wide-btn honey" type="button"><span>Not now</span></button>
+        <button id="shop-confirm-ok" class="wide-btn mint" type="button"><span>Buy</span></button>
+      </div>
     </div>
   </dialog>
 
@@ -220,7 +239,7 @@
       <div id="settings-list" class="settings-list"></div>
       <p id="cloud-status" class="cloud-status" role="status" hidden></p>
       <button id="cloud-open" class="wide-btn honey cloud-open" type="button" hidden>Cloud save</button>
-      <p id="legal-links" class="legal-links" hidden><a href="privacy.html" target="_blank" rel="noopener">Privacy</a> · <a href="delete-account.html" target="_blank" rel="noopener">Delete my data</a></p>
+      <p id="legal-links" class="legal-links"><a href="privacy.html" target="_blank" rel="noopener">Privacy</a><span id="delete-link" hidden> · <a href="delete-account.html" target="_blank" rel="noopener">Delete my data</a></span></p>
       <div class="sheet-actions">
         <button id="map-open" class="wide-btn honey" type="button">Levels</button>
         <button id="settings-done" class="wide-btn go" type="button">Done</button>

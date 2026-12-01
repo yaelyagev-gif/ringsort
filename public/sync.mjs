@@ -71,6 +71,11 @@ export function mapLedger(lk, v, save) {
   }
   if (lk === "gift:hint:L12") return { local: true, d: [0, Math.max(1, val), 0] };
   if (lk === "gift:peg:L15") return { local: true, d: [0, 0, Math.max(1, val)] };
+  // Shop purchase: one server "buy" event (coins out, one token in); price and token come from ITEMS on the server
+  if ((m = /^shop:(hint|peg):[\w-]{6,64}$/.exec(lk))) {
+    if (!(val > 0)) return null;
+    return { ev: { kind: "buy", key: `buy:${uuidFromKey(lk)}`, item: m[1] }, d: [-val, m[1] === "hint" ? 1 : 0, m[1] === "peg" ? 1 : 0] };
+  }
   // boosters: coins > 0 is a spend on the spot; 0 on hint / peg is a wallet token used; other zeros were free
   const item = /^hint:/.test(lk) ? "hint" : /^peg:/.test(lk) ? "peg" : /^undopack:/.test(lk) ? "undo_pack" : /^undo:/.test(lk) ? "undo" : /^rewind:/.test(lk) ? "rewind" : null;
   if (!item) return null;
