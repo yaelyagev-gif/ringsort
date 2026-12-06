@@ -24,8 +24,12 @@
   ],
   "rewrites": [
     {
-      "source": "/dragon-nest/:path*",
-      "destination": "https://dragon-nest-play.vercel.app/:path*"
+      "source": "/dragon-nest/",
+      "destination": "https://dragon-nest-play.vercel.app/index.html"
+    },
+    {
+      "source": "/dragon-nest/:path+",
+      "destination": "https://dragon-nest-play.vercel.app/:path+"
     }
   ]
 }
