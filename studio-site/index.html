@@ -126,6 +126,10 @@ section{scroll-margin-top:76px}
 .feature{display:grid}
 @media (min-width:640px){.feature{grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr)}}
 .feature-media{position:relative;background:#F7D9C4;min-height:260px}
+/* Dragon Nest card (6 Dec): full-width row under Ring Sort */
+@media (min-width:880px){.game-grid .feature,.game-grid .oven{grid-column:1/-1}.game-grid .oven{flex-direction:row;gap:1.6rem;min-height:0;padding:1.4rem 2rem}.game-grid .oven svg{width:84px;margin:0}.game-grid .oven p{max-width:none}.game-grid .oven h3{margin-bottom:.2rem}}
+.dn-media{background:#8fc47a;min-height:300px}
+.dn-media img.dn-dragon{position:absolute;inset:auto;left:50%;bottom:6%;width:62%;max-width:300px;height:auto;transform:translateX(-50%);object-fit:contain;filter:drop-shadow(0 10px 14px rgba(40,60,20,.35))}
 .feature-media img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}
 .badge-new{position:absolute;top:1rem;left:1rem;background:var(--basil);color:#fff;font:700 .78rem/1 var(--body);letter-spacing:.06em;text-transform:uppercase;padding:.45rem .7rem;border-radius:999px}
 @media (prefers-color-scheme: dark){.badge-new{color:#10241A}}
@@ -274,6 +278,38 @@ footer a:hover{color:var(--red)}
               <li>Coming soon to iOS and Android</li>
             </ul>
             <a class="btn" href="https://play.redpastagames.com/">Play now
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </a>
+          </div>
+        </article>
+
+        <article class="card feature feature-wide" aria-labelledby="dragonnest-title">
+          <div class="feature-media dn-media">
+            <img src="assets/dragon-nest-glade.webp" alt="" width="720" height="1280" loading="lazy">
+            <img class="dn-dragon" src="assets/dragon-nest-dragon.webp" alt="A baby mint dragon sitting in its nest in a sunny glade" width="420" height="420" loading="lazy">
+            <span class="badge-new">New</span>
+          </div>
+          <div class="feature-body">
+            <div class="title-row">
+              <img src="assets/dragon-nest-icon.webp" alt="Dragon Nest app icon" width="60" height="60" loading="lazy">
+              <div>
+                <h3 id="dragonnest-title">Dragon Nest</h3>
+                <p>Logic puzzle</p>
+              </div>
+            </div>
+            <p>Find the hidden baby dragons. Every row, every column and every colour hides exactly one, and dragons never touch. Pure logic, no guessing.</p>
+            <ul class="facts">
+              <li>1,000 levels, every one with a single solution you can reach by logic</li>
+              <li>A guided first level that shows you exactly where to tap</li>
+              <li>Daily Wins gifts and a daily gift</li>
+              <li>No ads, ever</li>
+              <li>Free to play in the browser on phone or desktop</li>
+            </ul>
+            <ul class="platforms" aria-label="Availability">
+              <li class="on">Available now on the web</li>
+              <li>Coming soon to iOS and Android</li>
+            </ul>
+            <a class="btn" href="/dragon-nest/">Play now
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </a>
           </div>
