@@ -78,7 +78,10 @@ img { -webkit-user-drag: none; }
 
 /* hit boxes */
 .board { position: absolute; inset: 0; z-index: 8; pointer-events: none; margin: 0; }
-.hit { position: absolute; pointer-events: auto; background: transparent; border: 0; padding: 0; margin: 0; border-radius: 18px; }
+.hit { position: absolute; pointer-events: auto; background: transparent; border: 0; padding: 0; margin: 0; border-radius: 18px; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+html.dragging, html.dragging * { cursor: grabbing !important; }
+html.dragging #guide { display: none !important; }
+.peg-svg.drag-over { filter: drop-shadow(0 0 10px rgba(255, 214, 102, .95)); }
 .hit:focus-visible { outline-offset: -3px; box-shadow: none; }
 [data-input="pointer"] .hit:focus-visible,
 [data-input="pointer"] .node:focus-visible,

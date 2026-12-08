@@ -353,10 +353,12 @@ function render() {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "hit";
-      b.addEventListener("click", () => {
+      b.addEventListener("click", (e) => {
+        if (e.detail !== 0 && pointerTaps) return;   // touch and mouse are handled by the drag code below
         onPeg(i);
         if (document.documentElement.dataset.input === "pointer") b.blur();   // no lingering focus after a tap
       });
+      b.addEventListener("pointerdown", (e) => dragStart(e, i, b));
       return b;
     }));
   }
@@ -523,6 +525,79 @@ function onPeg(i) {
   const from = selection;
   if (!move(a.board, from, i)) return rejectTarget(i);
   transfer(from, i);
+}
+
+// ---- drag and drop: hold the donuts and carry them to a peg (taps still work) ----
+let pointerTaps = false;
+let drag = null;
+function pegAt(x, y) {
+  const hits = [...$("board").children];
+  let best = null, bestD = Infinity;
+  hits.forEach((h, i) => {
+    const r = h.getBoundingClientRect();
+    const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+    const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+    const d = Math.hypot(dx, dy);
+    if (d < bestD) { bestD = d; best = i; }
+  });
+  return bestD <= 24 ? best : null;
+}
+function liftSprites() { return [...$("fx").querySelectorAll(".lift .ring-sprite")]; }
+function dragRestore() {
+  if (!drag?.orig) return;
+  drag.sprites.forEach((s, j) => { s.style.left = drag.orig[j][0] + "px"; s.style.top = drag.orig[j][1] + "px"; s.style.zIndex = ""; });
+}
+function dragHover(t) {
+  pegSvgs.forEach((svg, i) => svg.classList.toggle("drag-over", i === t));
+}
+function dragStart(e, i, b) {
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  pointerTaps = true;
+  if (drag) return;
+  const before = selection;
+  if (before !== null && before !== i) { onPeg(i); return; }   // tap-tap: second tap moves the donuts
+  if (before === null) onPeg(i);                                // lift them
+  if (selection !== i) return;                                  // empty peg, frozen board…
+  drag = { from: i, id: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false, wasSelected: before === i, b };
+  try { b.setPointerCapture(e.pointerId); } catch {}
+  b.addEventListener("pointermove", dragMove);
+  b.addEventListener("pointerup", dragEnd);
+  b.addEventListener("pointercancel", dragEnd);
+}
+function dragMove(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+  if (!drag.moved) {
+    if (Math.hypot(dx, dy) < 8) return;
+    drag.moved = true;
+    const lift = $("fx").querySelector(".lift");
+    lift?.getAnimations().forEach((an) => an.cancel());
+    drag.sprites = liftSprites();
+    drag.sprites.forEach((s) => s.getAnimations().forEach((an) => an.finish()));
+    drag.orig = drag.sprites.map((s) => [parseFloat(s.style.left), parseFloat(s.style.top)]);
+    document.documentElement.classList.add("dragging");
+  }
+  drag.sprites.forEach((s, j) => { s.style.left = drag.orig[j][0] + dx + "px"; s.style.top = drag.orig[j][1] + dy + "px"; s.style.zIndex = "5"; });
+  const t = pegAt(e.clientX, e.clientY);
+  dragHover(t !== drag.from && t !== null && move(active().board, drag.from, t) ? t : null);
+}
+function dragEnd(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const d = drag;
+  drag = null;
+  d.b.removeEventListener("pointermove", dragMove);
+  d.b.removeEventListener("pointerup", dragEnd);
+  d.b.removeEventListener("pointercancel", dragEnd);
+  dragHover(null);
+  document.documentElement.classList.remove("dragging");
+  if (document.documentElement.dataset.input === "pointer") d.b.blur();
+  if (selection !== d.from) { drag = d; dragRestore(); drag = null; return; }
+  if (!d.moved) { if (d.wasSelected) deselect(); return; }   // a plain tap
+  const t = e.type === "pointercancel" ? null : pegAt(e.clientX, e.clientY);
+  if (t !== null && t !== d.from && move(active().board, d.from, t)) { transfer(d.from, t); return; }   // flies from where it was dropped
+  drag = d; dragRestore(); drag = null;
+  if (t !== null && t !== d.from) { onPeg(t); return; }   // refused: shake, then back home
+  deselect();
 }
 
 function animateLift(i) {
