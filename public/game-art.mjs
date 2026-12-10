@@ -196,6 +196,11 @@ export function installSprite() {
   defs.append(svgEl("clipPath", { id: "ring-front-clip", clipPathUnits: "userSpaceOnUse" }, [svgEl("path", { d: G.front })]));
   defs.append(svgEl("clipPath", { id: "ring-outer-clip", clipPathUnits: "userSpaceOnUse" }, [svgEl("path", { d: G.outer })]));
   defs.append(svgEl("clipPath", { id: "ring-hole-clip", clipPathUnits: "userSpaceOnUse" }, [svgEl("ellipse", { cx: op.cx, cy: op.cy, rx: op.rx, ry: op.ry })]));
+  // the hole is see-through: only the far inner wall (a crescent at its top) is painted
+  defs.append(svgEl("mask", { id: "ring-hole-wall", maskUnits: "userSpaceOnUse", x: 0, y: 0, width: 100, height: h }, [
+    svgEl("ellipse", { cx: op.cx, cy: op.cy, rx: op.rx, ry: op.ry, fill: "#fff" }),
+    svgEl("ellipse", { cx: op.cx, cy: op.cy + op.ry * HOLE_WALL, rx: op.rx * .97, ry: op.ry, fill: "#000" })
+  ]));
   // shared dough, hole and gloss gradients
   defs.append(svgEl("linearGradient", { id: "dough-g", gradientUnits: "userSpaceOnUse", x1: 0, y1: 30, x2: 0, y2: h }, [
     svgEl("stop", { offset: 0, "stop-color": DOUGH.light }),
@@ -264,9 +269,11 @@ export function installSprite() {
         v === "-h" ? svgEl("path", { d: G.outer, fill: "none", stroke: "#1A1A1A", "stroke-width": 2.4 }) : null
       ]);
       const hole = svgEl("g", { "clip-path": "url(#ring-hole-clip)" }, [
-        svgEl("ellipse", { cx: op.cx, cy: op.cy, rx: op.rx, ry: op.ry, fill: "url(#hole-g)" }),
-        svgEl("ellipse", { cx: op.cx, cy: op.cy - op.ry * .62, rx: op.rx * 1.04, ry: op.ry * .92, fill: mix(c.base, c.dark, .45) }),
-        svgEl("ellipse", { cx: op.cx, cy: op.cy - op.ry * .62, rx: op.rx * 1.04, ry: op.ry * .92, fill: "none", stroke: c.light, "stroke-opacity": .35, "stroke-width": 1 }),
+        svgEl("g", { mask: "url(#ring-hole-wall)" }, [
+          svgEl("ellipse", { cx: op.cx, cy: op.cy, rx: op.rx, ry: op.ry, fill: "url(#hole-g)" }),
+          svgEl("ellipse", { cx: op.cx, cy: op.cy - op.ry * .62, rx: op.rx * 1.04, ry: op.ry * .92, fill: mix(c.base, c.dark, .45) }),
+          svgEl("ellipse", { cx: op.cx, cy: op.cy - op.ry * .62, rx: op.rx * 1.04, ry: op.ry * .92, fill: "none", stroke: c.light, "stroke-opacity": .35, "stroke-width": 1 })
+        ]),
         v === "-h" ? svgEl("ellipse", { cx: op.cx, cy: op.cy, rx: op.rx, ry: op.ry, fill: "none", stroke: "#1A1A1A", "stroke-width": 2 }) : null
       ]);
       defs.append(body);
@@ -369,6 +376,7 @@ export function ringSprite(color, W, face = false) {
   ]);
 }
 
+const HOLE_WALL = .62;   // how far down the far inner wall reaches (× hole height/2)
 // --- peg --------------------------------------------------------------------
 // Draw one peg into an <svg> whose user units are CSS px of the phone box.
 // p = { x, yb, W, rings[], hidden (count of top donuts not drawn), raised, lifted }
