@@ -564,11 +564,34 @@ function dragStart(e, i, b) {
   b.addEventListener("pointerup", dragEnd);
   b.addEventListener("pointercancel", dragEnd);
 }
+// the bottom donut of the stack is held this far above the finger, so the finger never hides it
+const HOLD_ABOVE = 56;
+function toLocal(e) {
+  const fx = $("fx"), r = fx.getBoundingClientRect();
+  const k = fx.offsetWidth ? r.width / fx.offsetWidth : 1;
+  return [(e.clientX - r.left) / k, (e.clientY - r.top) / k];
+}
+// which peg the carried donuts are over: nearest peg axis, measured from the bottom donut's centre
+function dropTarget() {
+  if (!drag?.pos) return null;
+  const [cx, cy] = drag.pos;
+  if (cy < layout.hudH || cy > layout.barTop) return null;   // over the top bar or the toolbar: no drop
+  const one = layout.rows.length === 1;
+  let best = null, bestD = Infinity;
+  layout.pegs.forEach((p, i) => {
+    const top = one ? -1e6 : p.tip - 1.4 * p.W;      // the lifted-donut zone above the tip belongs to this peg
+    const bottom = one ? 1e6 : p.yb;
+    const dy = cy < top ? top - cy : cy > bottom ? cy - bottom : 0;
+    const d = cy < top ? Infinity : Math.hypot(cx - p.x, dy * 1.2);   // above a peg's highest zone: not that peg
+    if (d < bestD) { bestD = d; best = i; }
+  });
+  return best !== null && bestD <= layout.pegs[best].W * .85 ? best : null;
+}
 function dragMove(e) {
   if (!drag || e.pointerId !== drag.id) return;
   const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
   if (!drag.moved) {
-    if (Math.hypot(dx, dy) < 8) return;
+    if (Math.hypot(dx, dy) < 6) return;
     drag.moved = true;
     const lift = $("fx").querySelector(".lift");
     lift?.getAnimations().forEach((an) => an.cancel());
@@ -576,13 +599,26 @@ function dragMove(e) {
     drag.sprites.forEach((s) => s.getAnimations().forEach((an) => an.finish()));
     drag.orig = drag.sprites.map((s) => [parseFloat(s.style.left), parseFloat(s.style.top)]);
     document.documentElement.classList.add("dragging");
+    // snap the stack to the finger quickly, then follow it 1:1
+    drag.sprites.forEach((s) => { s.style.transition = "left 90ms ease-out, top 90ms ease-out"; });
+    setTimeout(() => d0?.sprites?.forEach((s) => { s.style.transition = ""; }), 100);
+    const d0 = drag;
   }
-  drag.sprites.forEach((s, j) => { s.style.left = drag.orig[j][0] + dx + "px"; s.style.top = drag.orig[j][1] + dy + "px"; s.style.zIndex = "5"; });
-  const t = pegAt(e.clientX, e.clientY);
+  const [fx, fy] = toLocal(e);
+  const p = layout.pegs[drag.from];
+  const bx = fx, by = fy - HOLD_ABOVE;                 // where the bottom donut's centre goes
+  drag.pos = [bx, by];
+  const s0 = drag.orig[0];
+  const ox = bx - (s0[0] + p.W / 2), oy = by - (s0[1] + RING.centre * p.W);
+  drag.sprites.forEach((s, j) => { s.style.left = drag.orig[j][0] + ox + "px"; s.style.top = drag.orig[j][1] + oy + "px"; s.style.zIndex = "5"; });
+  if (!drag.sprites.length) drag.pos = [fx, fy];      // reduced motion: no sprites, the finger itself aims
+  const t = dropTarget();
   dragHover(t !== drag.from && t !== null && move(active().board, drag.from, t) ? t : null);
 }
 function dragEnd(e) {
   if (!drag || e.pointerId !== drag.id) return;
+  if (e.type !== "pointercancel" && drag.moved) dragMove(e);   // the release point counts
+  const t = e.type === "pointercancel" ? null : dropTarget();
   const d = drag;
   drag = null;
   d.b.removeEventListener("pointermove", dragMove);
@@ -592,8 +628,8 @@ function dragEnd(e) {
   document.documentElement.classList.remove("dragging");
   if (document.documentElement.dataset.input === "pointer") d.b.blur();
   if (selection !== d.from) { drag = d; dragRestore(); drag = null; return; }
+  d.sprites?.forEach((s) => { s.style.transition = ""; });
   if (!d.moved) { if (d.wasSelected) deselect(); return; }   // a plain tap
-  const t = e.type === "pointercancel" ? null : pegAt(e.clientX, e.clientY);
   if (t !== null && t !== d.from && move(active().board, d.from, t)) { transfer(d.from, t); return; }   // flies from where it was dropped
   drag = d; dragRestore(); drag = null;
   if (t !== null && t !== d.from) { onPeg(t); return; }   // refused: shake, then back home
