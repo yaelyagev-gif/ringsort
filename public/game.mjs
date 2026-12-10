@@ -565,7 +565,7 @@ function dragStart(e, i, b) {
   b.addEventListener("pointercancel", dragEnd);
 }
 // the bottom donut of the stack is held this far above the finger, so the finger never hides it
-const HOLD_ABOVE = 56;
+const HOLD_ABOVE = 30;
 function toLocal(e) {
   const fx = $("fx"), r = fx.getBoundingClientRect();
   const k = fx.offsetWidth ? r.width / fx.offsetWidth : 1;
